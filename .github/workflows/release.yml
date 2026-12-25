@@ -138,7 +138,6 @@ jobs:
           if [ "$minor_latest" = true ]; then tags+=(-t "$image:$MINOR"); fi
           if [ "$latest" = true ]; then tags+=(-t "$image:latest"); fi
           docker buildx imagetools create \
-            --annotation "index:org.opencontainers.image.source=https://github.com/$REPO" \
             "${tags[@]}" \
             "$image@$amd64" "$image@$arm64"
           docker buildx imagetools inspect "$image:$VERSION"
