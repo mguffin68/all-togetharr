@@ -1,0 +1,31 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Node (frontend/.gitignore also covers these)
+node_modules/
+dist/
+
+# Local data and secrets
+*.db
+*.db-journal
+.env
+.env.*
+!docker/.env.example
+
+# OS and editor files
+.DS_Store
+
+# Local Docker run state (secret key, live database, media)
+docker/config/
+docker/engine-config/
+docker/data/
+docker/compose.yml
+
+# Local development data (backend/.config holds the local database and secret key,
+# backend/.data the dev data root)
+backend/.config/
+backend/.data/

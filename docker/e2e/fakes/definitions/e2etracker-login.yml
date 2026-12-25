@@ -1,0 +1,72 @@
+---
+id: e2etracker-login
+name: E2E Tracker (login)
+description: "E2E Tracker (login) is a fake private tracker for the all-togetharr end-to-end tests"
+language: en-US
+type: private
+encoding: UTF-8
+links:
+  - http://fakes:8000/tracker-login/
+
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies, desc: "Movies"}
+    - {id: 2, cat: TV, desc: "TV"}
+
+  modes:
+    search: [q]
+    movie-search: [q]
+    tv-search: [q, season, ep]
+
+settings:
+  - name: username
+    type: text
+    label: Username
+  - name: password
+    type: password
+    label: Password
+
+login:
+  path: login
+  method: post
+  inputs:
+    username: "{{ .Config.username }}"
+    password: "{{ .Config.password }}"
+  error:
+    - selector: div.error
+  test:
+    path: browse
+    selector: a[href="logout"]
+
+search:
+  paths:
+    - path: browse
+  inputs:
+    q: "{{ .Keywords }}"
+
+  rows:
+    selector: table#torrents > tbody > tr
+
+  fields:
+    category:
+      selector: td.cat
+      attribute: data-cat
+    title:
+      selector: td.name a
+    details:
+      selector: td.name a
+      attribute: href
+    download:
+      selector: td.dl a
+      attribute: href
+    size:
+      selector: td.size
+    seeders:
+      selector: td.seeders
+    leechers:
+      selector: td.leechers
+    date:
+      selector: td.date
+      filters:
+        - name: dateparse
+          args: "2006-01-02"

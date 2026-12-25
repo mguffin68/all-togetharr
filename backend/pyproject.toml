@@ -1,0 +1,53 @@
+[project]
+name = "all-togetharr"
+version = "1.0.0"
+description = "One self-hosted app for library, queue and requests."
+license = "GPL-3.0-only"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.13",
+    "argon2-cffi>=25.1.0",
+    "beautifulsoup4>=4.12",
+    "cryptography>=50.0.2",
+    "defusedxml>=0.7.1",
+    "fastapi>=0.115",
+    "httpx[socks]>=0.27",
+    "libtorrent==2.1.3",
+    "lxml>=5.3",
+    "maxminddb>=3.3.0",
+    "pydantic-settings>=2.4",
+    "pyyaml>=6.0",
+    "regex>=2024.11.6,<2026.11",
+    "sqlalchemy>=2.0",
+    "uvicorn>=0.30",
+]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.26.0",
+    "pytest>=8.3",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/all_togetharr"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["all_togetharr"]

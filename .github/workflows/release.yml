@@ -1,0 +1,144 @@
+name: Release image
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    # Never publish from a private repository.
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      minor: ${{ steps.check.outputs.minor }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check tag, version and changelog
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          pyproject_version=$(python3 -c 'import re; print(re.search(r"^version = \"([^\"]+)\"", open("backend/pyproject.toml").read(), re.M).group(1))')
+          if [ "$version" != "$pyproject_version" ]; then
+            echo "Tag $TAG does not match backend/pyproject.toml version $pyproject_version" >&2
+            exit 1
+          fi
+          if ! grep -qxF "## $version" CHANGELOG.md; then
+            echo "CHANGELOG.md has no entry for $version" >&2
+            exit 1
+          fi
+          minor="${version%.*}"
+          sha=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
+          {
+            echo "version=$version"
+            echo "minor=$minor"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: guard
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: [guard, tests]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and test image
+        env:
+          GIT_SHA: ${{ needs.guard.outputs.sha }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          REPO: ${{ github.repository }}
+        run: |
+          image="ghcr.io/$REPO:$VERSION-$ARCH"
+          docker build \
+            --build-arg "GIT_SHA=$GIT_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$REPO" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=GPL-3.0-only" \
+            --label "org.opencontainers.image.title=All-Togetharr" \
+            --label "org.opencontainers.image.description=One self-hosted app for library, queue and requests." \
+            -f docker/Dockerfile -t "$image" .
+          EXPECT_VERSION="$VERSION" EXPECT_COMMIT="$GIT_SHA" IMAGE="$image" SKIP_BUILD=1 bash docker/test_image.sh
+      - name: Push architecture image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          REPO: ${{ github.repository }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/$REPO:$VERSION-$ARCH"
+          docker push "$image"
+          digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image")
+          printf '%s\n' "$digest" > "digest-$ARCH.txt"
+      - name: Upload image digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digest-${{ matrix.arch }}.txt
+          overwrite: true
+
+  publish:
+    needs: [guard, image]
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download image digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Create version and minor tags
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          MINOR: ${{ needs.guard.outputs.minor }}
+          REPO: ${{ github.repository }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/$REPO"
+          amd64=$(cat digests/digest-amd64.txt)
+          arm64=$(cat digests/digest-arm64.txt)
+          all_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name')
+          all_tags=$(printf '%s\n' "$all_tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+          highest=$(printf '%s\n%s\n' "$VERSION" "$all_tags" | sed 's/^v//' | sort -V | tail -n 1)
+          minor_tags=$(printf '%s\n' "$all_tags" | grep -F "v$MINOR." | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+          highest_minor=$(printf '%s\n%s\n' "$VERSION" "$minor_tags" | sed 's/^v//' | sort -V | tail -n 1)
+          if [ "$VERSION" = "$highest" ]; then latest=true; else latest=false; fi
+          if [ "$VERSION" = "$highest_minor" ]; then minor_latest=true; else minor_latest=false; fi
+          tags=(-t "$image:$VERSION")
+          if [ "$minor_latest" = true ]; then tags+=(-t "$image:$MINOR"); fi
+          if [ "$latest" = true ]; then tags+=(-t "$image:latest"); fi
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$REPO" \
+            "${tags[@]}" \
+            "$image@$amd64" "$image@$arm64"
+          docker buildx imagetools inspect "$image:$VERSION"

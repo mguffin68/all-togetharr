@@ -1,0 +1,419 @@
+{
+    "dates": {
+        "maximum": "2026-12-23",
+        "minimum": "2026-12-02"
+    },
+    "page": 1,
+    "results": [
+        {
+            "adult": false,
+            "backdrop_path": "/r08LxMJCbf1SiJIWeyH9aJmdqwC.jpg",
+            "genre_ids": [
+                878,
+                28,
+                12
+            ],
+            "id": 969681,
+            "title": "Spider-Man: Brand New Day",
+            "original_language": "en",
+            "original_title": "Spider-Man: Brand New Day",
+            "overview": "Test overview.",
+            "popularity": 300.399,
+            "poster_path": "/bjiS5ipwxb9JFy3XRRN4OAilSeX.jpg",
+            "release_date": "2026-07-29",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.5,
+            "vote_count": 7170
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/rObL4of4eFA8yWaN9pRFo9aOVNi.jpg",
+            "genre_ids": [
+                878,
+                28,
+                12
+            ],
+            "id": 1003596,
+            "title": "Avengers: Doomsday",
+            "original_language": "en",
+            "original_title": "Avengers: Doomsday",
+            "overview": "Test overview.",
+            "popularity": 263.6522,
+            "poster_path": "/1zqWkLwC1zLBBBtIWzmkmWeMWnT.jpg",
+            "release_date": "2026-12-16",
+            "softcore": false,
+            "video": false,
+            "vote_average": 0.0,
+            "vote_count": 0
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/9nU0FKNefmhbgi2xXlvZchZsqwm.jpg",
+            "genre_ids": [
+                12,
+                27,
+                53
+            ],
+            "id": 1244523,
+            "title": "Beware Boi\u00fana",
+            "original_language": "en",
+            "original_title": "Beware Boi\u00fana",
+            "overview": "Test overview.",
+            "popularity": 120.3918,
+            "poster_path": "/tENVMxKvOkslv8kagVNdIEQ13RT.jpg",
+            "release_date": "2026-10-01",
+            "softcore": false,
+            "video": false,
+            "vote_average": 5.9,
+            "vote_count": 76
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/fnIcdPVaO4JAzfLhv8OVEqFK6a7.jpg",
+            "genre_ids": [
+                99
+            ],
+            "id": 1765072,
+            "title": "You Can See Everything",
+            "original_language": "en",
+            "original_title": "You Can See Everything",
+            "overview": "Test overview.",
+            "popularity": 121.2803,
+            "poster_path": "/mVh3qkw2NUFxWWyF0G1hg2Wh0K5.jpg",
+            "release_date": "2026-10-16",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.5,
+            "vote_count": 258
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/ggqvhSdAASrseKuMlzk51sbvbE8.jpg",
+            "genre_ids": [
+                28,
+                53
+            ],
+            "id": 1562642,
+            "title": "Ghost Soldier",
+            "original_language": "en",
+            "original_title": "Ghost Soldier",
+            "overview": "Test overview.",
+            "popularity": 88.9337,
+            "poster_path": "/8Y4oJ5iUs3hgPcDB3SIEmsNYjZk.jpg",
+            "release_date": "2026-11-04",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.684,
+            "vote_count": 38
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/uAe2LEuZ2xg312FY7D8Ei4bl0aG.jpg",
+            "genre_ids": [
+                28,
+                53
+            ],
+            "id": 1294189,
+            "title": "The Mongoose",
+            "original_language": "en",
+            "original_title": "The Mongoose",
+            "overview": "Test overview.",
+            "popularity": 78.5234,
+            "poster_path": "/eSS5mvSG84UUuvtbHel5Yu3Wik4.jpg",
+            "release_date": "2026-10-29",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.636,
+            "vote_count": 275
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/r4DTGm1f1r23cyjRJ5kFMh7qYlj.jpg",
+            "genre_ids": [
+                10749,
+                14,
+                35
+            ],
+            "id": 1195803,
+            "title": "Wicker",
+            "original_language": "en",
+            "original_title": "Wicker",
+            "overview": "Test overview.",
+            "popularity": 82.0031,
+            "poster_path": "/6FcBZOKvyrLCKGCyBG0ySCR4okt.jpg",
+            "release_date": "2026-10-21",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.588,
+            "vote_count": 85
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/wdjW11Tp4w9EfDBxbjyBJvDVHDA.jpg",
+            "genre_ids": [
+                16,
+                14,
+                10751
+            ],
+            "id": 1538497,
+            "title": "Hexed",
+            "original_language": "en",
+            "original_title": "Hexed",
+            "overview": "Test overview.",
+            "popularity": 90.1703,
+            "poster_path": "/yykeYKbDBM9eUMJUucaaDo2mi1p.jpg",
+            "release_date": "2026-11-25",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.0,
+            "vote_count": 34
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/ytoLEl5yDaxB8AtZ52uKWjaQ9ql.jpg",
+            "genre_ids": [
+                27,
+                35,
+                14
+            ],
+            "id": 1514026,
+            "title": "Buddy",
+            "original_language": "en",
+            "original_title": "Buddy",
+            "overview": "Test overview.",
+            "popularity": 67.8391,
+            "poster_path": "/1BdZbNvl1SfrrX8J9X5tQzN6Ivu.jpg",
+            "release_date": "2026-08-27",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.704,
+            "vote_count": 319
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/274ahmbkJSzdmcWrWSTu9DFv5rp.jpg",
+            "genre_ids": [
+                14,
+                35
+            ],
+            "id": 1567605,
+            "title": "Ebenezer",
+            "original_language": "en",
+            "original_title": "Ebenezer",
+            "overview": "Test overview.",
+            "popularity": 62.16,
+            "poster_path": "/6H2N59jJW1hZEzn2ZdrMvJw5vNI.jpg",
+            "release_date": "2026-11-11",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.6,
+            "vote_count": 204
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/bDsmYvrzto7xrEwqDpLC3SPhn9A.jpg",
+            "genre_ids": [
+                18,
+                10752
+            ],
+            "id": 1422041,
+            "title": "LA BOLA NEGRA",
+            "original_language": "es",
+            "original_title": "La bola negra",
+            "overview": "Test overview.",
+            "popularity": 56.4302,
+            "poster_path": "/7HwFQTMghL6HOvzEnXYUvyuZXeh.jpg",
+            "release_date": "2026-09-25",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.891,
+            "vote_count": 270
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/6IfsmHoVWwgJwzxA9DLim2XZbSn.jpg",
+            "genre_ids": [
+                35,
+                10749
+            ],
+            "id": 1400336,
+            "title": "Focker In-Law",
+            "original_language": "en",
+            "original_title": "Focker In-Law",
+            "overview": "Test overview.",
+            "popularity": 62.7982,
+            "poster_path": "/iHJhSfqFpDMOyeMc6h6BOeHxse2.jpg",
+            "release_date": "2026-11-21",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.016,
+            "vote_count": 31
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/8Tfys3mDZVp4tNoH2ktm06a0Tau.jpg",
+            "genre_ids": [
+                878,
+                12
+            ],
+            "id": 687163,
+            "title": "Project Hail Mary",
+            "original_language": "en",
+            "original_title": "Project Hail Mary",
+            "overview": "Test overview.",
+            "popularity": 62.762,
+            "poster_path": "/iOb2fjXLbpJgyQXe46n1WtGCnaa.jpg",
+            "release_date": "2026-03-15",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.616,
+            "vote_count": 9057
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/eZ239CUp1d6OryZEBPnO2n87gMG.jpg",
+            "genre_ids": [
+                878,
+                12
+            ],
+            "id": 693134,
+            "title": "Dune: Part Two",
+            "original_language": "en",
+            "original_title": "Dune: Part Two",
+            "overview": "Test overview.",
+            "popularity": 55.0711,
+            "poster_path": "/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg",
+            "release_date": "2024-02-27",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.142,
+            "vote_count": 9069
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/i5E9H7Ik0u61ylDDTbmUpTL3Yw.jpg",
+            "genre_ids": [
+                878,
+                12
+            ],
+            "id": 1170608,
+            "title": "Dune: Part Three",
+            "original_language": "en",
+            "original_title": "Dune: Part Three",
+            "overview": "Test overview.",
+            "popularity": 53.5403,
+            "poster_path": "/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg",
+            "release_date": "2026-12-15",
+            "softcore": false,
+            "video": false,
+            "vote_average": 0.0,
+            "vote_count": 0
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/sl5NJ1vtyhP9Vr88bB4blULsJYp.jpg",
+            "genre_ids": [
+                16,
+                12,
+                14
+            ],
+            "id": 791523,
+            "title": "Wildwood",
+            "original_language": "en",
+            "original_title": "Wildwood",
+            "overview": "Test overview.",
+            "popularity": 44.3401,
+            "poster_path": "/snFM00mpNAfUzUtkdEW0uDEvXA0.jpg",
+            "release_date": "2026-10-22",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.455,
+            "vote_count": 334
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/xS0g3s4blsiPmtpjjb7chFjI1ip.jpg",
+            "genre_ids": [
+                878,
+                12
+            ],
+            "id": 438631,
+            "title": "Dune",
+            "original_language": "en",
+            "original_title": "Dune",
+            "overview": "Test overview.",
+            "popularity": 46.6317,
+            "poster_path": "/v1tRXZ4JtD2Iv6fjkPvT4GiwslV.jpg",
+            "release_date": "2021-09-15",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.786,
+            "vote_count": 16057
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/1lnnjBCRLZzKRhQipK5zm61YkPe.jpg",
+            "genre_ids": [
+                18,
+                36
+            ],
+            "id": 1286656,
+            "title": "I Play Rocky",
+            "original_language": "en",
+            "original_title": "I Play Rocky",
+            "overview": "Test overview.",
+            "popularity": 38.148,
+            "poster_path": "/xE5tY3lppZUyG7WKKThsuYHuAHr.jpg",
+            "release_date": "2026-11-06",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.317,
+            "vote_count": 90
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/npXZNWjOEYrqdMDPQ11SGBrXqAG.jpg",
+            "genre_ids": [
+                28,
+                35,
+                53
+            ],
+            "id": 1377237,
+            "title": "Runner",
+            "original_language": "en",
+            "original_title": "Runner",
+            "overview": "Test overview.",
+            "popularity": 36.1293,
+            "poster_path": "/vJk2TW1QZAmBiD7oj9ZF9EPTYY1.jpg",
+            "release_date": "2026-09-07",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.142,
+            "vote_count": 894
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/sEsMwSDUWGIx9EfNxzM6KzVSsSQ.jpg",
+            "genre_ids": [
+                53,
+                18,
+                80
+            ],
+            "id": 1375441,
+            "title": "Primetime",
+            "original_language": "en",
+            "original_title": "Primetime",
+            "overview": "Test overview.",
+            "popularity": 33.5803,
+            "poster_path": "/lmrulvLbmaejTix1YaMxo1oGhH1.jpg",
+            "release_date": "2026-09-23",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.711,
+            "vote_count": 503
+        }
+    ],
+    "total_pages": 52,
+    "total_results": 1021
+}

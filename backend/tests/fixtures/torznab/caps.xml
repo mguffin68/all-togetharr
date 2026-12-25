@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2005/feed">
+  <channel>
+    <title>TestIndexer</title>
+    <link>https://example.com</link>
+    <description>Test indexer for Torznab</description>
+    <language>en-us</language>
+    <pubDate>Mon, 01 Jan 2025 00:00:00 GMT</pubDate>
+    <torznab:capabilities>
+      <search available="yes" supportedParams="q,imdbid,tmdbid"/>
+      <movie-search available="yes" supportedParams="q,imdbid,tmdbid"/>
+      <categories>
+        <category id="2000" name="Movies">
+          <category id="2010" name="HD - Movies"/>
+          <category id="2020" name="SD - Movies"/>
+        </category>
+        <category id="5000" name="TV"/>
+      </categories>
+    </torznab:capabilities>
+  </channel>
+</rss>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2005/feed">
+  <channel>
+    <title>TestIndexer RSS</title>
+    <link>https://example.com</link>
+    <description>Test indexer RSS feed</description>
+    <language>en-us</language>
+    <pubDate>Mon, 01 Jan 2025 00:00:00 GMT</pubDate>
+    <item>
+      <title>The.Matrix.1999.1080p.WEB-DL.x264-GRP</title>
+      <guid>https://example.com/rss/guid-imdb</guid>
+      <link>https://example.com/rss/download/imdb</link>
+      <pubDate>Mon, 15 Jan 2025 12:00:00 +0000</pubDate>
+      <size>3500000000</size>
+      <enclosure url="https://example.com/rss/download/imdb" length="3500000000" type="application/x-bittorrent"/>
+      <torznab:attr name="seeders" value="150"/>
+      <torznab:attr name="peers" value="300"/>
+      <torznab:attr name="size" value="3500000000"/>
+      <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:imdb123"/>
+      <torznab:attr name="imdbid" value="0133093"/>
+      <torznab:attr name="tmdbid" value="603"/>
+    </item>
+    <item>
+      <title>Some.Movie.2021.1080p.WEB-DL.x264-GRP</title>
+      <guid>https://example.com/rss/guid-name</guid>
+      <link>https://example.com/rss/download/name</link>
+      <pubDate>Sat, 10 Jan 2025 08:30:00 +0000</pubDate>
+      <size>2800000000</size>
+      <enclosure url="https://example.com/rss/download/name" length="2800000000" type="application/x-bittorrent"/>
+      <torznab:attr name="seeders" value="80"/>
+      <torznab:attr name="peers" value="200"/>
+      <torznab:attr name="size" value="2800000000"/>
+      <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:name456"/>
+    </item>
+    <item>
+      <title>Random.Movie.2023.1080p.BluRay.x264-GRP</title>
+      <guid>https://example.com/rss/guid-unknown</guid>
+      <link>https://example.com/rss/download/unknown</link>
+      <pubDate>Fri, 01 Jan 2025 18:00:00 +0000</pubDate>
+      <size>1500000000</size>
+      <enclosure url="https://example.com/rss/download/unknown" length="1500000000" type="application/x-bittorrent"/>
+      <torznab:attr name="seeders" value="25"/>
+      <torznab:attr name="peers" value="50"/>
+      <torznab:attr name="size" value="1500000000"/>
+      <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:unknown789"/>
+    </item>
+    <item>
+      <title>The.Matrix.2003.1080p.WEB-DL.x264-GRP</title>
+      <guid>https://example.com/rss/guid-wrongyear</guid>
+      <link>https://example.com/rss/download/wrongyear</link>
+      <pubDate>Thu, 30 Dec 2024 10:00:00 +0000</pubDate>
+      <size>1200000000</size>
+      <enclosure url="https://example.com/rss/download/wrongyear" length="1200000000" type="application/x-bittorrent"/>
+      <torznab:attr name="seeders" value="10"/>
+      <torznab:attr name="peers" value="20"/>
+      <torznab:attr name="size" value="1200000000"/>
+      <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:wrongyear000"/>
+      <torznab:attr name="imdbid" value="0133093"/>
+    </item>
+  </channel>
+</rss>

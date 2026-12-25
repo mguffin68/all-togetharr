@@ -1,0 +1,52 @@
+{
+    "Items": [
+        {
+            "Name": "Naruto Shippuden the Movie: Bonds",
+            "ServerId": "c737a55c77e342249cf116bf380cd8e4",
+            "Id": "c48c70ab523f38b7fe9e68f7541ae817",
+            "PremiereDate": "2008-08-02T00:00:00.0000000Z",
+            "Path": "/data/media/movies/E2E Movie (2020)/E2E Movie (2020) [Bluray-1080p].mkv",
+            "OfficialRating": "PG-13",
+            "ChannelId": null,
+            "CommunityRating": 7.311,
+            "ProductionYear": 2008,
+            "IsFolder": false,
+            "Type": "Movie",
+            "UserData": {
+                "PlaybackPositionTicks": 12000000000,
+                "PlayCount": 0,
+                "IsFavorite": false,
+                "Played": false,
+                "Key": "17581",
+                "ItemId": "00000000000000000000000000000000"
+            },
+            "VideoType": "VideoFile",
+            "ImageTags": {
+                "Primary": "228788ff83dc674c0c36343d644b5802",
+                "Logo": "186623f3d87a347596c8d641117d2d2f",
+                "Thumb": "a6d95f1cbdb4dccc504ba7b304f635a0"
+            },
+            "BackdropImageTags": [
+                "b85a5f17319f450edf217bda42381507"
+            ],
+            "ImageBlurHashes": {
+                "Backdrop": {
+                    "b85a5f17319f450edf217bda42381507": "WhL;Qp~o^*RnNe-:$]Il%1RkRjn#_0t0oaada#of~oxT%es:RlkD"
+                },
+                "Primary": {
+                    "228788ff83dc674c0c36343d644b5802": "dhJt*f~p%Mx^_2oa-ptR.7S0ofog%LRia#xuRjV?oJt7"
+                },
+                "Logo": {
+                    "186623f3d87a347596c8d641117d2d2f": "WOG7b|EL0ySgIo%1;QR*OrSfR*ae0zs.s:bGe:oMtkV[nis:r?t7"
+                },
+                "Thumb": {
+                    "a6d95f1cbdb4dccc504ba7b304f635a0": "WsPi@uM{IUR6t8%g_3-;x]nioKkC.SafWAxuWAjF_NM{RQo}R*jF"
+                }
+            },
+            "LocationType": "FileSystem",
+            "MediaType": "Video"
+        }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+}

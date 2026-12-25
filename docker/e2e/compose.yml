@@ -1,0 +1,95 @@
+name: all-togetharr-e2e
+
+services:
+  fakes:
+    build: ./fakes
+    environment:
+      SEED_DIR: /data/torrents
+      PUBLIC_URL: http://fakes:8000
+    volumes:
+      - data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://localhost:8000/health", timeout=2).status == 200 else 1)
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 5s
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:5.1.2
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Etc/UTC
+      WEBUI_PORT: "8080"
+    volumes:
+      - data:/data
+      - qbittorrent-config:/config
+      - ./.run/qbittorrent:/config/qBittorrent
+    ports:
+      - 127.0.0.1:18091:8080
+
+  jellyfin:
+    image: ${JELLYFIN_IMAGE:-jellyfin/jellyfin:10.10.7}
+    volumes:
+      - data:/data
+      - jellyfin-data:/config
+      - jellyfin-cache:/cache
+    ports:
+      - 127.0.0.1:18096:8096
+
+  app:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile
+    environment:
+      TMDB_BASE_URL: http://fakes:8000/3
+      PUID: "1000"
+      PGID: "1000"
+    volumes:
+      - data:/data
+      - config:/config
+    ports:
+      - 127.0.0.1:18090:8080
+    depends_on:
+      fakes:
+        condition: service_healthy
+
+  engine:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile
+    command: ["engine"]
+    environment:
+      ENGINE_TOKEN: e2e-engine-token
+      ENGINE_DOWNLOAD_DIR: /data/torrents
+      PUID: "1000"
+      PGID: "1000"
+    volumes:
+      - data:/data
+      - engine-config:/config
+    depends_on:
+      fakes:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/engine/v1/health', timeout=2).status == 200 else 1)
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 5s
+
+volumes:
+  data:
+  config:
+  jellyfin-data:
+  jellyfin-cache:
+  qbittorrent-config:
+  engine-config:

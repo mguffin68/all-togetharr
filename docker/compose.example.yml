@@ -1,0 +1,78 @@
+# Save this file as compose.yml, and docker/.env.example as .env next to it.
+# Both services read PUID, PGID, TZ, DATA_DIR and ENGINE_TOKEN from the same .env,
+# so you only need to edit that one file.
+# Set ENGINE_TOKEN in .env before starting the stack (generate one with: openssl rand -hex 32).
+services:
+  all-togetharr:
+    image: ghcr.io/mguffin68/all-togetharr:latest
+    ports:
+      - "8080:8080"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      UMASK: "022"
+      TZ: ${TZ:-Etc/UTC}
+      ENGINE_TOKEN: ${ENGINE_TOKEN:?set ENGINE_TOKEN}
+      # App only: set COOKIE_SECURE=true in .env behind an HTTPS reverse proxy.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - ./config:/config
+      - ${DATA_DIR:-/srv/data}:/data
+    restart: unless-stopped
+    # /data holds torrents/ and media/ on one filesystem so imports can hardlink
+
+  # Built-in torrent engine (libtorrent), on by default. It shares the /data
+  # volume with the app so that imports can hardlink the downloaded torrent
+  # file into the media library. The app reaches it at http://engine:8081 on
+  # the compose network; the 8081 API is NOT published.
+  #
+  # Both containers read ENGINE_TOKEN from .env, so there is nothing to paste
+  # for the built-in engine: Settings > Download client offers it.
+  # Enter the token by hand only for an engine that runs elsewhere, or an app
+  # without this variable.
+  engine:
+    image: ghcr.io/mguffin68/all-togetharr:latest
+    command: ["engine"]
+    environment:
+      ENGINE_TOKEN: ${ENGINE_TOKEN:?set ENGINE_TOKEN}
+      ENGINE_DOWNLOAD_DIR: /data/torrents
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      UMASK: "022"
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - ${DATA_DIR:-/srv/data}:/data    # same volume as app for hardlinks
+      - ./engine-config:/config  # engine config directory
+    # Torrent listen ports, published so peers can reach the engine:
+    ports:
+      - "6881:6881"
+      - "6881:6881/udp"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/engine/v1/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+
+  # Optional: an external qBittorrent instead of the built-in engine.
+  # Uncomment this service (and the engine above can stay stopped), then
+  # choose "qBittorrent" in Settings > Download client. The Web UI is on
+  # http://<host>:8090. Do not publish the same torrent port as the engine.
+  #
+  # qbittorrent:
+  #   image: lscr.io/linuxserver/qbittorrent:5.1.2
+  #   environment:
+  #     PUID: ${PUID:-1000}
+  #     PGID: ${PGID:-1000}
+  #     UMASK: "022"
+  #     TZ: ${TZ:-Etc/UTC}
+  #     WEBUI_PORT: "8080"
+  #   volumes:
+  #     - ${DATA_DIR:-/srv/data}:/data
+  #     - ./qbittorrent-config:/config
+  #   ports:
+  #     - "8090:8080"     # Web UI
+  #     - "6882:6881"     # torrent listen port (6881 is the engine's)
+  #     - "6882:6881/udp"
+  #   restart: unless-stopped

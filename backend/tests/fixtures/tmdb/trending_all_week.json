@@ -1,0 +1,446 @@
+{
+    "page": 1,
+    "results": [
+        {
+            "adult": false,
+            "backdrop_path": "/rObL4of4eFA8yWaN9pRFo9aOVNi.jpg",
+            "genre_ids": [
+                878,
+                28,
+                12
+            ],
+            "id": 1003596,
+            "title": "Avengers: Doomsday",
+            "original_language": "en",
+            "original_title": "Avengers: Doomsday",
+            "overview": "Test overview.",
+            "popularity": 263.6522,
+            "poster_path": "/1zqWkLwC1zLBBBtIWzmkmWeMWnT.jpg",
+            "release_date": "2026-12-16",
+            "softcore": false,
+            "video": false,
+            "vote_average": 0.0,
+            "vote_count": 0,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/rACaCUxa8WAxkqdpZl0vGqBmIJg.jpg",
+            "genre_ids": [
+                10765,
+                18
+            ],
+            "id": 171802,
+            "name": "Blade Runner 2099",
+            "original_language": "en",
+            "original_name": "Blade Runner 2099",
+            "overview": "Test overview.",
+            "popularity": 220.9968,
+            "poster_path": "/d8IKBDXQvj3d6clsjqydT4xcw14.jpg",
+            "first_air_date": "2026-11-24",
+            "softcore": false,
+            "vote_average": 5.7,
+            "vote_count": 68,
+            "media_type": "tv",
+            "origin_country": [
+                "US"
+            ]
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/3BBjkQmdGacKYZtpmK2vIfuDmON.jpg",
+            "genre_ids": [
+                28,
+                14
+            ],
+            "id": 1153576,
+            "title": "Street Fighter",
+            "original_language": "en",
+            "original_title": "Street Fighter",
+            "overview": "Test overview.",
+            "popularity": 150.4339,
+            "poster_path": "/dJPT2Uf12X6aFg8i5N67NTpIZ9t.jpg",
+            "release_date": "2026-10-13",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.259,
+            "vote_count": 328,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/aqFZcr2dxSZ2UwWSo1WC6C0rwDf.jpg",
+            "genre_ids": [
+                878,
+                28,
+                12
+            ],
+            "id": 1300968,
+            "title": "The Hunger Games: Sunrise on the Reaping",
+            "original_language": "en",
+            "original_title": "The Hunger Games: Sunrise on the Reaping",
+            "overview": "Test overview.",
+            "popularity": 317.6145,
+            "poster_path": "/5ffVOGY3x3Sn3jovzvycJeizpks.jpg",
+            "release_date": "2026-11-18",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.729,
+            "vote_count": 414,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/c7btGYblBnfAaw713WvFM0Kimc7.jpg",
+            "genre_ids": [
+                12,
+                28,
+                14
+            ],
+            "id": 1368337,
+            "title": "The Odyssey",
+            "original_language": "en",
+            "original_title": "The Odyssey",
+            "overview": "Test overview.",
+            "popularity": 316.3219,
+            "poster_path": "/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+            "release_date": "2026-07-15",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.027,
+            "vote_count": 5576,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/uVOcz7JBOuZxsx9IYpx6Ah174LX.jpg",
+            "genre_ids": [
+                10759,
+                10765
+            ],
+            "id": 84773,
+            "name": "The Lord of the Rings: The Rings of Power",
+            "original_language": "en",
+            "original_name": "The Lord of the Rings: The Rings of Power",
+            "overview": "Test overview.",
+            "popularity": 1797.9932,
+            "poster_path": "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg",
+            "first_air_date": "2022-09-01",
+            "softcore": false,
+            "vote_average": 7.224,
+            "vote_count": 4160,
+            "media_type": "tv",
+            "origin_country": [
+                "US"
+            ]
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/wdjW11Tp4w9EfDBxbjyBJvDVHDA.jpg",
+            "genre_ids": [
+                16,
+                14,
+                10751
+            ],
+            "id": 1538497,
+            "title": "Hexed",
+            "original_language": "en",
+            "original_title": "Hexed",
+            "overview": "Test overview.",
+            "popularity": 90.1703,
+            "poster_path": "/yykeYKbDBM9eUMJUucaaDo2mi1p.jpg",
+            "release_date": "2026-11-25",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.1,
+            "vote_count": 35,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/nfcXn5yvBejpbljQIBrTlOMQZoC.jpg",
+            "genre_ids": [
+                10752,
+                18
+            ],
+            "id": 1458300,
+            "title": "The Mosquito Bowl",
+            "original_language": "en",
+            "original_title": "The Mosquito Bowl",
+            "overview": "Test overview.",
+            "popularity": 98.9048,
+            "poster_path": "/uxYs0bNTF4XzM8LThJk2x3AJ0Iv.jpg",
+            "release_date": "2026-10-29",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.5,
+            "vote_count": 63,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/r08LxMJCbf1SiJIWeyH9aJmdqwC.jpg",
+            "genre_ids": [
+                878,
+                28,
+                12
+            ],
+            "id": 969681,
+            "title": "Spider-Man: Brand New Day",
+            "original_language": "en",
+            "original_title": "Spider-Man: Brand New Day",
+            "overview": "Test overview.",
+            "popularity": 300.399,
+            "poster_path": "/bjiS5ipwxb9JFy3XRRN4OAilSeX.jpg",
+            "release_date": "2026-07-29",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.453,
+            "vote_count": 7172,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/7bsFkCxWM2Dx3vv7ollsGDLdlWn.jpg",
+            "genre_ids": [
+                18
+            ],
+            "id": 1480665,
+            "title": "The Hunchback, Soul of Paris",
+            "original_language": "fr",
+            "original_title": "Quasimodo, l'\u00e2me de Paris",
+            "overview": "Test overview.",
+            "popularity": 53.9824,
+            "poster_path": "/3dHSDFEyUsjwRldplaRGygC5zkJ.jpg",
+            "release_date": "2026-11-27",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.2,
+            "vote_count": 23,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/fnIcdPVaO4JAzfLhv8OVEqFK6a7.jpg",
+            "genre_ids": [
+                99
+            ],
+            "id": 1765072,
+            "title": "You Can See Everything",
+            "original_language": "en",
+            "original_title": "You Can See Everything",
+            "overview": "Test overview.",
+            "popularity": 121.2803,
+            "poster_path": "/mVh3qkw2NUFxWWyF0G1hg2Wh0K5.jpg",
+            "release_date": "2026-10-16",
+            "softcore": false,
+            "video": false,
+            "vote_average": 8.546,
+            "vote_count": 261,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/vOByLZRhCIIItlSlCT7bYbI9MYL.jpg",
+            "genre_ids": [
+                18
+            ],
+            "id": 1280115,
+            "title": "Way of the Warrior Kid",
+            "original_language": "en",
+            "original_title": "Way of the Warrior Kid",
+            "overview": "Test overview.",
+            "popularity": 76.3768,
+            "poster_path": "/atI81xXKNVah7PJFBo3aXqQKtnG.jpg",
+            "release_date": "2026-11-24",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.5,
+            "vote_count": 57,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/wXTaGcqX3jvdXSKCJAkl5jZyrKp.jpg",
+            "genre_ids": [
+                18,
+                53
+            ],
+            "id": 1281331,
+            "title": "The Social Reckoning",
+            "original_language": "en",
+            "original_title": "The Social Reckoning",
+            "overview": "Test overview.",
+            "popularity": 72.1135,
+            "poster_path": "/vWbEuI3LuFOGYZIxESLAmwFwtvr.jpg",
+            "release_date": "2026-10-07",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.9,
+            "vote_count": 207,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/g1bEboMx1a8JCg1jXeDCh24RtgW.jpg",
+            "genre_ids": [
+                16,
+                10751,
+                35,
+                12,
+                14
+            ],
+            "id": 1595124,
+            "title": "Steps",
+            "original_language": "en",
+            "original_title": "Steps",
+            "overview": "Test overview.",
+            "popularity": 124.0187,
+            "poster_path": "/jtfCcWZ3ZyKdgi0u7JVOxEOSSJP.jpg",
+            "release_date": "2026-11-20",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.1,
+            "vote_count": 124,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/9vVJCgiUJXbUSFOz1P4QOxHYnUU.jpg",
+            "genre_ids": [
+                10749,
+                14,
+                35
+            ],
+            "id": 1195803,
+            "title": "Wicker",
+            "original_language": "en",
+            "original_title": "Wicker",
+            "overview": "Test overview.",
+            "popularity": 82.0031,
+            "poster_path": "/6FcBZOKvyrLCKGCyBG0ySCR4okt.jpg",
+            "release_date": "2026-10-21",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.6,
+            "vote_count": 85,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/i5E9H7Ik0u61ylDDTbmUpTL3Yw.jpg",
+            "genre_ids": [
+                878,
+                12
+            ],
+            "id": 1170608,
+            "title": "Dune: Part Three",
+            "original_language": "en",
+            "original_title": "Dune: Part Three",
+            "overview": "Test overview.",
+            "popularity": 53.5403,
+            "poster_path": "/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg",
+            "release_date": "2026-12-15",
+            "softcore": false,
+            "video": false,
+            "vote_average": 0.0,
+            "vote_count": 0,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/vcpj6rRDS93ImHCLPY8bwBuFGjR.jpg",
+            "genre_ids": [
+                80,
+                18,
+                9648
+            ],
+            "id": 259909,
+            "name": "Dexter: Resurrection",
+            "original_language": "en",
+            "original_name": "Dexter: Resurrection",
+            "overview": "Test overview.",
+            "popularity": 105.0819,
+            "poster_path": "/o2Oyi3boT100bY5kCP4MBiTeetO.jpg",
+            "first_air_date": "2025-07-13",
+            "softcore": false,
+            "vote_average": 8.53,
+            "vote_count": 786,
+            "media_type": "tv",
+            "origin_country": [
+                "US"
+            ]
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/rumSTVTcuZj0khFXxXgwXouIMgg.jpg",
+            "genre_ids": [
+                16,
+                18,
+                10765,
+                9648
+            ],
+            "id": 326247,
+            "name": "Fool Night",
+            "original_language": "ja",
+            "original_name": "\u30d5\u30fc\u30eb\u30ca\u30a4\u30c8",
+            "overview": "Test overview.",
+            "popularity": 54.0047,
+            "poster_path": "/7kHLQwQZKbQOZJGx1mIDYIKeBYv.jpg",
+            "first_air_date": "2026-11-26",
+            "softcore": false,
+            "vote_average": 8.833,
+            "vote_count": 9,
+            "media_type": "tv",
+            "origin_country": [
+                "JP",
+                "US"
+            ]
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/x6kwEsxxqLIoqpIrZOXRV0LORqm.jpg",
+            "genre_ids": [
+                10749,
+                35
+            ],
+            "id": 1611767,
+            "title": "Clashing Through the Snow",
+            "original_language": "en",
+            "original_title": "Clashing Through the Snow",
+            "overview": "Test overview.",
+            "popularity": 64.451,
+            "poster_path": "/95K1Y96ELBDL3M8kyTVb5wocCtX.jpg",
+            "release_date": "2026-11-23",
+            "softcore": false,
+            "video": false,
+            "vote_average": 6.1,
+            "vote_count": 76,
+            "media_type": "movie"
+        },
+        {
+            "adult": false,
+            "backdrop_path": "/vqNSvCFknXObgqn7nOFrJVEeGht.jpg",
+            "genre_ids": [
+                27,
+                878,
+                12
+            ],
+            "id": 1423191,
+            "title": "Resident Evil",
+            "original_language": "en",
+            "original_title": "Resident Evil",
+            "overview": "Test overview.",
+            "popularity": 195.078,
+            "poster_path": "/gAgWJhUSQWCgtKR8170nMkYlBda.jpg",
+            "release_date": "2026-09-16",
+            "softcore": false,
+            "video": false,
+            "vote_average": 7.521,
+            "vote_count": 2619,
+            "media_type": "movie"
+        }
+    ],
+    "total_pages": 500,
+    "total_results": 10000
+}
