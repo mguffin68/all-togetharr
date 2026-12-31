@@ -34,7 +34,6 @@ export default function IndexerEditDialog({
   const {
     data: indexer,
     isLoading,
-    isError,
     error,
     refetch,
   } = useQuery<SavedIndexer>({
@@ -51,7 +50,7 @@ export default function IndexerEditDialog({
     );
   }
 
-  if (isError || !indexer) {
+  if (!indexer) {
     const message =
       error instanceof ApiError ? error.message : "Failed to load indexer";
     return (

@@ -93,11 +93,11 @@ def test_dry_run_plans_without_writing(admin, fake, monkeypatch):
 
     assert response.status_code == 200
     data = response.json()
-    assert [(row["path"], row["sources"], row["status"]) for row in data["rows"]] == [
+    assert [(row["path"], row["sources"], row["status"]) for row in data["rows"]] == sorted([
         ("/nowhere", ["sonarr"], "missing_here"),
         (str(fake.tree / "movies"), ["radarr"], "add"),
         (str(fake.tree / "tv"), ["sonarr"], "add"),
-    ]
+    ])
     assert data["added"] == []
     assert data["errors"] == []
     assert admin.get(LIST_URL).json()["items"] == []
@@ -121,11 +121,11 @@ def test_real_run_adds_and_second_run_shows_exists(admin, fake, monkeypatch):
     assert second.status_code == 200
     second_data = second.json()
     assert second_data["added"] == []
-    assert [(row["path"], row["status"]) for row in second_data["rows"]] == [
+    assert [(row["path"], row["status"]) for row in second_data["rows"]] == sorted([
         ("/nowhere", "missing_here"),
         (str(fake.tree / "movies"), "exists"),
         (str(fake.tree / "tv"), "exists"),
-    ]
+    ])
 
 
 def test_one_failing_app_does_not_abort_the_other(admin, fake):

@@ -260,7 +260,7 @@ export default function PhoneShell({
               Initial admin setup is done on the full desktop site. Once your server is set up, return here to sign in.
             </p>
             <a
-              href="/"
+              href="/?site=desktop"
               target="_blank"
               rel="noopener noreferrer"
               className="phone-menu-link"

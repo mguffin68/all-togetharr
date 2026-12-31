@@ -1,6 +1,6 @@
 # Third-party notices
 
-All-Togetharr v1.0.1 is authored by Mike Guffin and licensed under the GNU General Public License, version 3 only (`GPL-3.0-only`). See [LICENSE](LICENSE) for the full text.
+All-Togetharr v1.0.2 is authored by Mike Guffin and licensed under the GNU General Public License, version 3 only (`GPL-3.0-only`). See [LICENSE](LICENSE) for the full text.
 
 This file lists reused third-party work and the license texts that apply to it. The Docker image also keeps the license files of the Python packages under `/app/.venv/lib/python3.12/site-packages/*.dist-info/` and the copyright files of the Debian packages under `/usr/share/doc/*/copyright`.
 

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import SetupFrame from "../setup/SetupFrame";
+import MobileSiteLink from "../shell/MobileSiteLink";
 
 export interface SignedOutFrameProps {
   documentTitle: string;
@@ -14,5 +15,10 @@ export default function SignedOutFrame({ documentTitle, children }: SignedOutFra
     };
   }, [documentTitle]);
 
-  return <SetupFrame title="All-Togetharr">{children}</SetupFrame>;
+  return (
+    <SetupFrame title="All-Togetharr">
+      <MobileSiteLink />
+      {children}
+    </SetupFrame>
+  );
 }

@@ -125,7 +125,7 @@ export default function PhoneAccountMenu({
           </div>
 
           <a
-            href="/"
+            href="/?site=desktop"
             target="_blank"
             rel="noopener noreferrer"
             className="phone-menu-link"

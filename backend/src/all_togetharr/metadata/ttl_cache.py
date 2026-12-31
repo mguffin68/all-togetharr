@@ -23,9 +23,11 @@ class TtlCache:
         self,
         ttl_seconds: float,
         clock: Callable[[], float] = time.monotonic,
+        max_entries: int | None = None,
     ) -> None:
         self._ttl = ttl_seconds
         self._clock = clock
+        self._max_entries = max_entries
         self._store: dict[Hashable, tuple[float, object]] = {}
         self._lock = threading.Lock()
 
@@ -43,7 +45,13 @@ class TtlCache:
 
     def set(self, key: Hashable, value: object) -> None:
         with self._lock:
+            # Re-inserting moves the key to the newest position.
+            self._store.pop(key, None)
             self._store[key] = (self._clock() + self._ttl, value)
+            if self._max_entries is not None:
+                while len(self._store) > self._max_entries:
+                    oldest = next(iter(self._store))
+                    del self._store[oldest]
 
     def clear(self) -> None:
         with self._lock:
@@ -51,3 +59,4 @@ class TtlCache:
 
 
 DISCOVER_CACHE = TtlCache(3600)
+EXTRAS_CACHE = TtlCache(21600, max_entries=300)

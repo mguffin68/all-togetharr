@@ -11,6 +11,7 @@ import httpx
 
 from all_togetharr.catalog.models import TitleType
 from all_togetharr.metadata.artwork_types import ArtworkImage
+from all_togetharr.metadata.title_extras import TitleExtras, parse_title_extras
 from all_togetharr.metadata.ttl_cache import TtlCache
 from all_togetharr.platform.settings_store import SettingsStore
 
@@ -203,7 +204,7 @@ def _parsing():
     """Turn parse errors into BAD_RESPONSE."""
     try:
         yield
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         raise TmdbError(TmdbErrorKind.BAD_RESPONSE) from None
 
 
@@ -336,11 +337,14 @@ def _parse_popularity(value: object) -> float:
 
 
 def _parse_vote_average(value: object) -> float | None:
-    """TMDB vote_average as a positive finite float; otherwise None."""
+    """TMDB vote_average as a positive finite float up to 10; otherwise None."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    score = float(value)
-    if not math.isfinite(score) or score <= 0:
+    try:
+        score = float(value)
+    except (OverflowError, ValueError):
+        return None
+    if not math.isfinite(score) or score <= 0 or score > 10:
         return None
     return score
 
@@ -638,6 +642,29 @@ class TmdbClient:
                 backdrop_path=_backdrop_path(body),
                 origin_country=_parse_origin_country(body),
                 vote_average=_parse_vote_average(body.get("vote_average")),
+            )
+
+    def extras(self, tmdb_id: int, title_type: TitleType) -> TitleExtras:
+        """Fetch cast, crew, trailers and extra facts in one TMDB request."""
+        with _parsing():
+            two_letter = self._language.split("-")[0]
+            appended = (
+                "credits,videos,release_dates"
+                if title_type is TitleType.MOVIE
+                else "aggregate_credits,videos,content_ratings"
+            )
+            video_language = "en" if two_letter == "en" else f"{two_letter},en"
+            body = self._get(
+                f"/{_endpoint_type(title_type)}/{tmdb_id}",
+                append_to_response=appended,
+                include_video_language=video_language,
+            )
+            return parse_title_extras(
+                body,
+                title_type,
+                language=two_letter,
+                region=self.discover_region,
+                score=_parse_vote_average(body.get("vote_average")),
             )
 
     def images(self, tmdb_id: int, title_type: TitleType) -> TmdbImages:

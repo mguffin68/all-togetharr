@@ -10,7 +10,7 @@ def test_package_version_matches_pyproject():
     pyproject_path = Path(__file__).resolve().parent.parent / "pyproject.toml"
     pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
 
-    assert __version__ == "1.0.1"
+    assert __version__ == "1.0.2"
     assert pyproject["project"]["version"] == __version__
 
 

@@ -408,6 +408,28 @@ describe("useRailScroll", () => {
     expect(readState()).toEqual({ hasOverflow: true, atStart: true, atEnd: false });
   });
 
+  it("slides with behavior auto when reduced motion is preferred", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    render(<Harness label="Now playing" />);
+    const rail = screen.getByTestId("rail");
+    const forward = screen.getByRole("button", { name: "Scroll Now playing forward" });
+
+    setRailMetrics(rail, { clientWidth: 500, scrollWidth: 1200, scrollLeft: 200 });
+    const scrollBy = vi.fn();
+    rail.scrollBy = scrollBy;
+    fireEvent.scroll(rail);
+
+    fireEvent.click(forward);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 360, behavior: "auto" });
+  });
+
   it("defaults to Discover behavior (normal step and 24 px slack) when snaps is omitted", () => {
     render(<Harness label="Discover" itemCount={8} renderCards />);
     const rail = screen.getByTestId("rail");

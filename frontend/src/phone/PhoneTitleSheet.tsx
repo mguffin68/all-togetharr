@@ -168,7 +168,9 @@ export default function PhoneTitleSheet({
 
   if (!seed) return null;
 
-  const previewKeyMissing = previewQuery.isError && isTmdbKeyMissing(previewQuery.error);
+  // Only a first load that fails is an error here: after that the last answer stays.
+  const firstLoadFailed = previewQuery.isError && !preview;
+  const previewKeyMissing = firstLoadFailed && isTmdbKeyMissing(previewQuery.error);
   const requestErrorText = requestError
     ? requestError.missingKey
       ? tmdbKeyText(role)
@@ -211,7 +213,7 @@ export default function PhoneTitleSheet({
     regularSeasons.every((s) => effectiveUnchecked.has(s.season_number));
 
   const isRequestable =
-    previewQuery.isSuccess &&
+    Boolean(preview) &&
     !requestResult &&
     !liveInLibrary &&
     !liveRequested &&
@@ -330,7 +332,7 @@ export default function PhoneTitleSheet({
             {overview || "No overview available."}
           </p>
 
-          {previewQuery.isError &&
+          {firstLoadFailed &&
             (previewKeyMissing ? (
               <PhoneTmdbNotice
                 role={role}
@@ -424,7 +426,7 @@ export default function PhoneTitleSheet({
               >
                 Checking status…
               </button>
-            ) : previewQuery.isError ? (
+            ) : firstLoadFailed ? (
               <p className="phone-hint phone-sheet-action-msg">
                 Retry loading details to check request status.
               </p>

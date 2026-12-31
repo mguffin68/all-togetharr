@@ -10,8 +10,10 @@ import { useTitlePreview } from "./useDiscover";
 import { canRequest } from "../roles";
 import { countryName } from "../countryName";
 import TmdbKeyNeeded, { isTmdbKeyMissing } from "../components/TmdbKeyNeeded";
+import TitleFacts from "../extras/TitleFacts";
+import TitleExtras from "../extras/TitleExtras";
 
-function Header({ title }: { title: { name: string; year: number | null; type: string; poster_path: string | null; overview: string; origin_country: string | null } }) {
+function Header({ title }: { title: { name: string; year: number | null; type: "movie" | "series"; tmdb_id: number; poster_path: string | null; overview: string; origin_country: string | null } }) {
   return (
     <div className="title-header">
       {title.poster_path ? (
@@ -35,6 +37,7 @@ function Header({ title }: { title: { name: string; year: number | null; type: s
             .filter(Boolean)
             .join(" · ")}
         </p>
+        <TitleFacts type={title.type} tmdbId={title.tmdb_id} />
         <p className="mt-1">{title.overview}</p>
       </div>
     </div>
@@ -179,7 +182,7 @@ export default function PreviewPage({ role }: { role?: string | null }) {
     return <p className="panel-off">Loading…</p>;
   }
 
-  if (query.isError) {
+  if (!query.data) {
     if (isTmdbKeyMissing(query.error)) {
       return (
         <div>
@@ -202,7 +205,7 @@ export default function PreviewPage({ role }: { role?: string | null }) {
     );
   }
 
-  const data = query.data!;
+  const data = query.data;
 
   return (
     <div>
@@ -237,6 +240,7 @@ export default function PreviewPage({ role }: { role?: string | null }) {
           )}
         </section>
       ) : null}
+      <TitleExtras type={data.type} tmdbId={data.tmdb_id} showLoading={false} />
     </div>
   );
 }

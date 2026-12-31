@@ -87,8 +87,11 @@ export function useRailScroll({
       const el = railRef.current;
       if (!el) return;
       const step = dir * slideStep(el, snaps);
+      const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+        ? "auto"
+        : "smooth";
       if (typeof el.scrollBy === "function") {
-        el.scrollBy({ left: step, behavior: "smooth" });
+        el.scrollBy({ left: step, behavior });
       } else {
         const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
         el.scrollLeft = Math.max(0, Math.min(maxScroll, el.scrollLeft + step));

@@ -23,6 +23,8 @@ import { historyTypeLabel } from "./historyEvent";
 import { useTitleDownloads, isActiveDownload } from "./downloads";
 import { countryName } from "../countryName";
 import { useMediaServerName } from "../mediaServer";
+import TitleFacts from "../extras/TitleFacts";
+import TitleExtras from "../extras/TitleExtras";
 
 interface Episode {
   id: number;
@@ -319,6 +321,7 @@ export default function TitlePage({ role }: { role?: string | null }) {
               .filter(Boolean)
               .join(" · ")}
           </p>
+          <TitleFacts type={title.type} tmdbId={title.tmdb_id} />
           <div className="title-status">
             <StageCell stage={title.status as Stage} />
             {title.type === "movie" && !title.available && (
@@ -422,6 +425,7 @@ export default function TitlePage({ role }: { role?: string | null }) {
             )}
           </div>
         ) : null}
+      <TitleExtras type={title.type} tmdbId={title.tmdb_id} />
       {/* Movie sections */}
       {title.type === "movie" && (
         <CollapsibleSection id="details" title="Details" defaultOpen={true}>

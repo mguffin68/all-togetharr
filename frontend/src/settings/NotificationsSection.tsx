@@ -441,11 +441,15 @@ const TYPE_OPTIONS: { value: ChannelType; label: string }[] = [
   { value: "webhook", label: "Webhook" },
 ];
 
+/** Tells channels apart. The id alone does not: a new channel can get the id of a deleted one. */
+const channelKey = (channel: Channel) => `${channel.id} ${channel.created_at}`;
+
 function ChannelsPanel() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Channel | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
   const [testResults, setTestResults] = useState<Record<number, string>>({});
+  const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({});
 
   const { data: channels, isPending, isError, refetch } = useChannels();
 
@@ -514,6 +518,19 @@ function ChannelsPanel() {
     });
   };
 
+  // Not mutate's own onError: that is skipped when another delete starts meanwhile.
+  const handleDelete = (channel: Channel) => {
+    setDeleteErrors({});
+    deleteMutation.mutateAsync(channel.id).catch((err: Error) => {
+      setDeleteErrors((prev) => ({ ...prev, [channelKey(channel)]: err.message }));
+    });
+  };
+
+  const handleCancelDelete = (channel: Channel) => {
+    setDeleteConfirmId(null);
+    setDeleteErrors((prev) => ({ ...prev, [channelKey(channel)]: "" }));
+  };
+
   if (isPending) {
     return (
       <section className="panel settings-panel">
@@ -536,8 +553,8 @@ function ChannelsPanel() {
     );
   }
 
-  // Bug 9: if GET fails, show only error + Retry, not empty table
-  if (isError) {
+  // Bug 9: if the first GET fails, show only error + Retry, not empty table
+  if (!channels) {
     return (
       <section className="panel settings-panel">
         <h2 className="panel-head">Channels</h2>
@@ -579,6 +596,7 @@ function ChannelsPanel() {
             <tbody>
               {channels.map((ch) => {
                 const testMsg = testResults[ch.id] ?? "";
+                const deleteError = deleteErrors[channelKey(ch)];
                 return (
                   <Fragment key={ch.id}>
                     <tr>
@@ -611,14 +629,14 @@ function ChannelsPanel() {
                             <span>
                               <button
                                 className="btn btn--danger"
-                                onClick={() => deleteMutation.mutate(ch.id)}
+                                onClick={() => handleDelete(ch)}
                                 disabled={isRowPending(ch.id)}
                               >
                                 Confirm
                               </button>{" "}
                               <button
                                 className="btn btn--ghost"
-                                onClick={() => setDeleteConfirmId(null)}
+                                onClick={() => handleCancelDelete(ch)}
                                 disabled={isRowPending(ch.id)}
                               >
                                 Cancel
@@ -647,11 +665,29 @@ function ChannelsPanel() {
                         )}
                       </td>
                     </tr>
+                    {deleteError && (
+                      <tr className="indexers-test-row">
+                        <td colSpan={5}>
+                          <span className="text-danger" role="alert">
+                            Couldn&apos;t delete this channel: {deleteError}
+                          </span>
+                        </td>
+                      </tr>
+                    )}
                   </Fragment>
                 );
               })}
             </tbody>
           </table>
+        )}
+
+        {isError && (
+          <p className="panel-error mt-2">
+            Couldn&apos;t load channels.{" "}
+            <button className="retry-btn" onClick={() => refetch()}>
+              Retry
+            </button>
+          </p>
         )}
 
         {adding && (

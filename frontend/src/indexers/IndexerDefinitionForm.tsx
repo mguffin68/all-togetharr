@@ -406,11 +406,28 @@ export default function IndexerDefinitionForm({
       : {};
 
   if (defQuery.status === "pending") return <span className="skeleton" />;
-  if (defQuery.status === "error")
+  if (!defQuery.data)
     return (
-      <p className="panel-error" role="alert">
-        {(defQuery.error as Error)?.message ?? "Failed to load definition."}
-      </p>
+      <section className="panel settings-panel">
+        <h2 className="panel-head">
+          {indexer ? `Edit ${indexer.name}` : "Add indexer"}
+        </h2>
+        <div className="panel-body">
+          <p className="panel-error" role="alert">
+            {(defQuery.error as Error)?.message ?? "Failed to load definition."}
+          </p>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={() => defQuery.refetch()}
+          >
+            Retry
+          </button>
+          <button type="button" className="btn btn--ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </section>
     );
   const definition = defQuery.data;
   const result = answerResult ?? testMutation.data;

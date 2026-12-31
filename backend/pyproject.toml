@@ -1,6 +1,6 @@
 [project]
 name = "all-togetharr"
-version = "1.0.1"
+version = "1.0.2"
 description = "One self-hosted app for library, queue and requests."
 license = "GPL-3.0-only"
 requires-python = ">=3.12"
@@ -26,6 +26,7 @@ dependencies = [
 dev = [
     "jsonschema>=4.26.0",
     "pytest>=8.3",
+    "pytest-xdist>=3.8",
     "ruff>=0.6",
 ]
 

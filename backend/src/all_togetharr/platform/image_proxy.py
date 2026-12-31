@@ -1,10 +1,15 @@
 """Image proxy: validate allowed image sources, fetch and cache them on disk.
 
 Only TMDB and fanart.tv image hosts are allowed — this must never become an
-open proxy. Responses are cached under ``<config_dir>/image-cache/`` keyed by
-the sha256 of the final (size-rewritten) URL, with a small JSON sidecar holding
-the content type. Files are written atomically (tmp + os.replace) so concurrent
-requests for the same image cannot corrupt the cache.
+open proxy. One exact YouTube trailer thumbnail URL shape
+(``https://i.ytimg.com/vi/<11 characters>/mqdefault.jpg``) is accepted as well;
+it is fetched with a shorter timeout and never written to the image cache, so
+the browser keeps it instead.
+
+TMDB and fanart responses are cached under ``<config_dir>/image-cache/`` keyed
+by the sha256 of the final (size-rewritten) URL, with a small JSON sidecar
+holding the content type. Files are written atomically (tmp + os.replace) so
+concurrent requests for the same image cannot corrupt the cache.
 """
 
 import hashlib
@@ -22,10 +27,15 @@ logger = logging.getLogger(__name__)
 
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT = 10.0
+_YOUTUBE_TIMEOUT = 3.0
 CACHE_CONTROL = "public, max-age=31536000, immutable"
 
 # fanart image URLs (100a) use fanart.tv; assets.fanart.tv is accepted too.
 _ALLOWED_HOSTS = {"image.tmdb.org", "fanart.tv", "assets.fanart.tv"}
+
+_YOUTUBE_THUMB_RE = re.compile(
+    r"https://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/mqdefault\.jpg"
+)
 
 _CONTENT_TYPE_EXT = {
     "image/jpeg": "jpg",
@@ -58,6 +68,8 @@ def validate_src(url: str) -> str:
     Returns the URL unchanged. Raises :class:`ImageProxyError` (400) for
     anything that is not an allowed https image URL.
     """
+    if _YOUTUBE_THUMB_RE.fullmatch(url):
+        return url
     try:
         parsed = urlparse(url)
     except ValueError:
@@ -175,9 +187,14 @@ def fetch_image(
     for redirects, non-200 statuses, unsupported content types, oversized
     bodies and transport errors.
     """
+    timeout = (
+        _YOUTUBE_TIMEOUT
+        if _YOUTUBE_THUMB_RE.fullmatch(final_url)
+        else TIMEOUT
+    )
     try:
         with httpx.Client(
-            timeout=TIMEOUT, follow_redirects=False, transport=transport
+            timeout=timeout, follow_redirects=False, transport=transport
         ) as client:
             with client.stream("GET", final_url) as response:
                 if response.status_code in (301, 302, 303, 307, 308):
@@ -216,14 +233,17 @@ def get_image(
     url = validate_src(src)
     final = final_url(url, size)
     hash_ = _hash_for(final)
+    cacheable = _YOUTUBE_THUMB_RE.fullmatch(final) is None
 
-    cached = read_cache(config_dir, hash_)
-    if cached is not None:
-        return cached[0], cached[1], hash_
+    if cacheable:
+        cached = read_cache(config_dir, hash_)
+        if cached is not None:
+            return cached[0], cached[1], hash_
 
     content, content_type = fetch_image(final, transport=transport)
-    try:
-        _write_cache(config_dir, hash_, content, content_type)
-    except OSError:
-        logger.warning("Could not write image cache for %s", hash_)
+    if cacheable:
+        try:
+            _write_cache(config_dir, hash_, content, content_type)
+        except OSError:
+            logger.warning("Could not write image cache for %s", hash_)
     return content, content_type, hash_

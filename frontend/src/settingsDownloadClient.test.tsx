@@ -1431,7 +1431,7 @@ describe("DownloadClientSection — typed values (#149)", () => {
     const puts: Record<string, unknown>[] = [];
     /** Every save that arrives, also one that is refused or still waits for its answer. */
     const received: Record<string, unknown>[] = [];
-    fakeApiWithSeeding({
+    const api = fakeApiWithSeeding({
       "GET /api/v1/download-client": async () => {
         // What the server knew when it was asked, also if the answer is slow.
         const answer = now.saved;
@@ -1480,7 +1480,7 @@ describe("DownloadClientSection — typed values (#149)", () => {
         await settle();
       };
     };
-    return { now, puts, received, queries, hold };
+    return { now, puts, received, queries, hold, calls: api.calls };
   }
 
   const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 30)));
@@ -1971,7 +1971,7 @@ describe("DownloadClientSection — typed values (#149)", () => {
     const elsewhere = [
       first, { ...second, enabled: true }, engine, { ...engine, base_url: "http://elsewhere:9000" }, { ...engine, base_url: "http://moved:9000" }, null,
     ];
-    const { now, received, hold } = await open(pick(elsewhere), pick([true, false]));
+    const { now, received, hold, queries, calls } = await open(pick(elsewhere), pick([true, false]));
     let form = fresh(now.saved);
     let seen = now.saved;
     let touched = false;
@@ -1988,11 +1988,6 @@ describe("DownloadClientSection — typed values (#149)", () => {
       fireEvent.click(element);
     };
     const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 5)));
-    const reload = async () => {
-      act(() => focusManager.setFocused(false));
-      act(() => focusManager.setFocused(true));
-      await settle();
-    };
     const button = (name: string) => panel().queryByRole<HTMLButtonElement>("button", { name });
 
     /** What Save must send for what is on the screen. */
@@ -2015,6 +2010,25 @@ describe("DownloadClientSection — typed values (#149)", () => {
         category: form.category, enabled: form.enabled,
         ...(container ? { use_container_token: true } : secret ? { password: secret } : {}),
       };
+    };
+    const clientFetches = () =>
+      calls.filter((c) => c.method === "GET" && c.path === "/api/v1/download-client").length;
+    // A reload is only done once the refetch it starts has landed and the
+    // screen shows it. A fixed wait is not enough under load: the timer
+    // can expire before the answer is applied, leaving the old saved
+    // client (and its secret) on screen.
+    const reload = async () => {
+      const fetches = clientFetches();
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      await act(() => queries.invalidateQueries({ queryKey: ["download-client"] }));
+      await waitFor(() => expect(clientFetches()).toBeGreaterThan(fetches), { timeout: 5_000 });
+      await waitFor(
+        () => expect(queries.getQueryState(["download-client"])?.fetchStatus).toBe("idle"),
+        { timeout: 5_000 },
+      );
+      if (!touched) form = fresh(now.saved);
+      await waitFor(() => expect(read()).toEqual(expected()), { timeout: 5_000 });
     };
     /** After a save: what was changed since then stays, the rest is what the server saved. */
     const finish = (sent: Seen) => {

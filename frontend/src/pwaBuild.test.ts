@@ -39,6 +39,36 @@ describe("built PWA artifacts in dist/", () => {
     ]);
   });
 
+  it("emits a desktop.webmanifest for computers with the same id and icons as the phone manifest", () => {
+    const desktopPath = resolve(DIST_DIR, "desktop.webmanifest");
+    expect(existsSync(desktopPath)).toBe(true);
+    const desktop = JSON.parse(readFileSync(desktopPath, "utf-8"));
+    const phone = JSON.parse(readFileSync(resolve(DIST_DIR, "manifest.webmanifest"), "utf-8"));
+
+    expect(desktop).toMatchObject({
+      id: "/m/",
+      name: "All-Togetharr",
+      short_name: "All-Togetharr",
+      description: "Manage your All-Togetharr media library.",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+      background_color: "#f4f5f2",
+      theme_color: "#12306b",
+    });
+    expect(desktop).not.toHaveProperty("orientation");
+    expect(desktop.id).toBe(phone.id);
+    expect(desktop.icons).toEqual(phone.icons);
+  });
+
+  it("emits index.html with the device-site script before the phone manifest link", () => {
+    const html = readFileSync(resolve(DIST_DIR, "index.html"), "utf-8");
+    expect(html).toContain('id="device-site"');
+    expect(html.indexOf('id="device-site"')).toBeLessThan(
+      html.indexOf('href="/manifest.webmanifest"'),
+    );
+  });
+
   it("emits opaque 8-bit RGB PNG icons with matching dimensions", () => {
     const expected: Array<[string, number, number]> = [
       ["icons/icon-192.png", 192, 192],

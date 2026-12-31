@@ -2,6 +2,7 @@
 
 import itertools
 import sqlite3
+from types import SimpleNamespace
 
 from all_togetharr.catalog.models import Title, TitleStatus, TitleType
 from all_togetharr.decisions.models import QualityProfile, Release
@@ -419,7 +420,8 @@ def test_elapsed_ms_recorded_per_indexer(client, session, monkeypatch):
     # therefore measures exactly 50 ms for each indexer.
     counter = itertools.count(start=0, step=0.05)
     monkeypatch.setattr(
-        "all_togetharr.decisions.search.time.monotonic", lambda: next(counter)
+        "all_togetharr.decisions.search.time",
+        SimpleNamespace(monotonic=lambda: next(counter)),
     )
     torznab_factory = make_torznab_factory()
     cardigann_factory = make_cardigann_factory(adapters)

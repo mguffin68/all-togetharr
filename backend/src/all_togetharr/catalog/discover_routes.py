@@ -10,11 +10,13 @@ from sqlalchemy.orm import Session
 
 from all_togetharr.catalog.models import Title, TitleType
 from all_togetharr.catalog.routes import get_tmdb_client
+from all_togetharr.metadata.title_extras import TitleExtras
 from all_togetharr.metadata.tmdb import TitlePreview, TmdbClient
-from all_togetharr.metadata.ttl_cache import DISCOVER_CACHE
+from all_togetharr.metadata.ttl_cache import DISCOVER_CACHE, EXTRAS_CACHE
 from all_togetharr.platform.auth.deps import require_role
 from all_togetharr.platform.auth.models import Role
 from all_togetharr.platform.db import get_session
+from all_togetharr.platform.image_proxy import proxy_image_url
 from all_togetharr.requests.models import MediaRequest
 
 
@@ -49,6 +51,36 @@ class TitlePreviewResponse(BaseModel):
     requested: bool
     origin_country: str | None = None
     vote_average: float | None = None
+
+
+class CertificationResponse(BaseModel):
+    rating: str
+    country: str
+
+
+class PersonResponse(BaseModel):
+    id: int
+    name: str
+    roles: list[str]
+    photo_path: str | None
+
+
+class TrailerResponse(BaseModel):
+    youtube_id: str
+    name: str
+    kind: str
+    language: str | None
+    thumbnail_url: str
+
+
+class TitleExtrasResponse(BaseModel):
+    tagline: str | None
+    certification: CertificationResponse | None
+    runtime_minutes: int | None
+    genres: list[str]
+    score: float | None
+    people: list[PersonResponse]
+    trailers: list[TrailerResponse]
 
 
 class DiscoverItem(BaseModel):
@@ -247,6 +279,69 @@ def discover_title_preview(
     il = in_lib_map.get((tmdb_id, type))
     requested = il.title_id in requested_map if il is not None else False
     return _preview_response(preview, il, requested)
+
+
+def _extras_response(extras: TitleExtras) -> TitleExtrasResponse:
+    return TitleExtrasResponse(
+        tagline=extras.tagline,
+        certification=(
+            CertificationResponse(
+                rating=extras.certification.rating,
+                country=extras.certification.country,
+            )
+            if extras.certification is not None
+            else None
+        ),
+        runtime_minutes=extras.runtime_minutes,
+        genres=list(extras.genres),
+        score=extras.score,
+        people=[
+            PersonResponse(
+                id=person.id,
+                name=person.name,
+                roles=list(person.roles),
+                photo_path=person.photo_path,
+            )
+            for person in extras.people
+        ],
+        trailers=[
+            TrailerResponse(
+                youtube_id=trailer.youtube_id,
+                name=trailer.name,
+                kind=trailer.kind,
+                language=trailer.language,
+                thumbnail_url=proxy_image_url(
+                    f"https://i.ytimg.com/vi/{trailer.youtube_id}/mqdefault.jpg",
+                    "preview",
+                ) or "",
+            )
+            for trailer in extras.trailers
+        ],
+    )
+
+
+@router.get(
+    "/title/{type}/{tmdb_id}/extras",
+    response_model=TitleExtrasResponse,
+)
+def discover_title_extras(
+    tmdb: Annotated[TmdbClient, Depends(get_tmdb_client)],
+    type: TitleType,
+    tmdb_id: Annotated[int, Path(gt=0, le=2147483647)],
+):
+    cache_key = (
+        "extras",
+        type.value,
+        tmdb_id,
+        _language_key(tmdb),
+        getattr(tmdb, "discover_region", None),
+    )
+    cached = EXTRAS_CACHE.get(cache_key)
+    if isinstance(cached, TitleExtras):
+        return _extras_response(cached)
+    extras = tmdb.extras(tmdb_id, type)
+    EXTRAS_CACHE.set(cache_key, extras)
+    return _extras_response(extras)
 
 
 @router.get("/{row}", response_model=DiscoverPageResponse)

@@ -113,6 +113,7 @@ function useSettingEditor<T extends SettingValue>(
         }
         qc.invalidateQueries({ queryKey: ["discover"] });
         qc.invalidateQueries({ queryKey: ["discover-title"] });
+        qc.invalidateQueries({ queryKey: ["title-extras"] });
       } catch (err) {
         if (err instanceof StaleSessionError || startedIn !== currentSession()) return;
         setError(err instanceof ApiError ? err.message : "Couldn't save this setting.");

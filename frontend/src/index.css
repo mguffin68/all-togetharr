@@ -1333,10 +1333,11 @@
 }
 
 .title-overview {
-  max-width: 70ch;
   font-size: 15px;
   line-height: 1.5;
   margin: 16px 0;
+  /* A long link wraps instead of running out of the panel. */
+  overflow-wrap: anywhere;
 }
 
 .title-tags {
@@ -1822,6 +1823,14 @@ a.btn {
   background: var(--board);
   border-color: var(--board);
   color: var(--ink);
+}
+
+/* Off: a grey button, also under the pointer. Twice .btn to win over every hover rule above. */
+.btn.btn--primary:disabled {
+  opacity: 1;
+  background: var(--surface-border);
+  border-color: var(--surface-border);
+  color: var(--text-secondary);
 }
 
 .btn--danger {
@@ -5750,6 +5759,14 @@ input[type="checkbox"] {
   color: var(--text);
 }
 
+/* Off: a grey button, as .btn.btn--primary. Twice .phone-btn to win over the dark theme's rules above. */
+.phone-btn.phone-btn--primary:disabled {
+  opacity: 1;
+  background: var(--surface-border);
+  border-color: var(--surface-border);
+  color: var(--text-secondary);
+}
+
 .phone-btn--banner {
   flex-shrink: 0;
   min-height: 44px;
@@ -7167,4 +7184,232 @@ input[type="checkbox"].phone-season-check {
   min-height: 24px;
   line-height: 18px;
   padding: 3px 0;
+}
+
+/* ── Title extras: facts line, cast & crew and trailers ── */
+
+.title-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+
+.title-facts li + li::before {
+  content: "·" / "";
+  margin: 0 6px;
+}
+
+.title-tagline {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-style: normal;
+  color: var(--text-secondary);
+}
+
+.title-facts-loading {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.title-facts-loading .skeleton {
+  display: block;
+  height: 14px;
+}
+
+.title-facts-loading .skeleton:first-child {
+  width: 65%;
+}
+
+.title-facts-loading .skeleton:last-child {
+  width: 35%;
+}
+
+.title-backdrop ~ .title-header .title-facts,
+.title-backdrop ~ .title-header .title-tagline {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.title-extras {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 24px;
+}
+
+.extras-rail {
+  /* Containing block for absolutely positioned hidden text anywhere in
+     the row (e.g. the sr-only "(opens YouTube in a new tab)" in a trailer
+     link): without it that text escapes the rail's overflow clip and
+     widens the page on pages with no positioned ancestor. */
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 14px;
+  scrollbar-width: none;
+}
+
+.extras-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.extras-rail:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+[data-theme="dark"] .extras-rail:focus-visible {
+  outline-color: var(--sig);
+}
+
+.extras-card {
+  flex: none;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+
+.person-card {
+  width: 120px;
+}
+
+.person-photo {
+  display: block;
+  width: 120px;
+  height: 180px;
+  object-fit: cover;
+  background: var(--blue);
+}
+
+.person-photo.skeleton {
+  background: var(--rule);
+}
+
+.person-initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-text);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.trailer-card {
+  width: 240px;
+}
+
+.trailer-card a {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.trailer-card a:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.trailer-thumb {
+  position: relative;
+  display: block;
+  width: 240px;
+  height: 135px;
+  overflow: hidden;
+  background: var(--blue);
+}
+
+.trailer-thumb.skeleton {
+  background: var(--rule);
+}
+
+.trailer-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.trailer-play {
+  /* A round dark badge behind the white glyph: half-transparent black
+     over a white picture is #808080, against which white is about
+     3.9:1, and over the blue tile without a picture it stays a subtle
+     darker disc in every theme. */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+  font-size: 32px;
+  line-height: 1;
+}
+
+.extras-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  height: 36px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.extras-meta {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  height: 32px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.extras-name .skeleton,
+.extras-meta .skeleton {
+  display: block;
+  width: 80%;
+  height: 10px;
+  margin-top: 4px;
+}
+
+.extras-credit {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+/* Over a title backdrop the notice sits below the panels on the veiled
+   image, where muted text has no reliable contrast. Like the overview
+   panel over a backdrop, it then gets its own paper surface: muted on
+   paper is at least 4.5:1 in every theme, as muted on the page ground is
+   without a backdrop. */
+.title-backdrop ~ .title-body .extras-credit {
+  padding: 8px 14px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--text-muted);
 }

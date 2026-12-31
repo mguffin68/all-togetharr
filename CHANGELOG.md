@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.0.2
+
+Cast, crew and trailers on title pages, phones that open the mobile site by themselves, and fixes for forms and buttons.
+
+### Title pages and Discover previews
+
+- **Cast, crew and trailers:** title pages and Discover previews on the desktop site now show the cast and crew, trailers that open on YouTube in a new tab, and the age rating, length, genres, TMDB score and tagline, as far as TMDB has them. The phone app doesn't show them yet.
+- **Trailer pictures:** your server now fetches these from YouTube (`i.ytimg.com`). Your browser contacts YouTube only when you open a trailer. If your server can't reach YouTube, the trailers are listed without pictures.
+- **Description:** on desktop title pages it uses the full width.
+- **Season choices stay:** in a Discover preview, a failed reload no longer clears the seasons you chose.
+
+### Phones and the installed app
+
+- **Phones open the mobile site:** in a phone's browser, the start page, Discover and Library now open the mobile site. Other pages, such as title pages and Settings, still open on the desktop site. **Open full desktop site** in the account menu shows the desktop site until you close the tab or tap **Open mobile site**. Tablets are not moved.
+- **Installed app on a computer:** it now opens the desktop site, also if you installed it with an older version. If it still shows the phone site, close all its windows and open it again. Phones and tablets keep the phone site.
+- **Requests in the phone app:** an open title keeps its request section and your season choices when a reload fails.
+
+### Forms and buttons
+
+- **Typed text stays:** if the server can't be reached for a moment, what you typed in a notification channel or an indexer form is kept, also in the guided setup.
+- **Switched-off buttons:** you can now read the label of a main button that is switched off, on the desktop site and in the phone app.
+- **Indexer form:** if it can't be loaded, it offers **Retry** and **Cancel**.
+- **Notification channels:** if deleting one fails, the app says why.
+- **Reduced motion:** the arrows next to a row of titles no longer slide it if your device is set to reduce motion.
+
+### Upgrading from 1.0.1
+
+Follow the [upgrade steps](https://github.com/mguffin68/all-togetharr/blob/main/README.md#upgrading) in the README. There are no new settings, and `compose.yml`, `.env` and the database stay as they are. If your `compose.yml` names `:1.0.1`, change it to `:1.0.2` in both `image:` lines first.
+
+The commands for the copies now put the date in their name. With the old commands, a second copy ended up inside the first one.
+
+After the upgrade, reload every browser tab that still has All-Togetharr open once, and close and reopen the phone app. Until then they keep running the old version.
+
+The changes were tested in Google Chrome, with simulated phones. Real phones, Firefox and Safari were not tested.
+
 ## 1.0.1
 
 Fixes for shared browsers, deleting titles, forms, and the Home and Library pages.

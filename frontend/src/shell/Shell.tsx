@@ -6,6 +6,7 @@ import { PageTitleProvider, usePageTitleOverride } from "./PageTitle";
 import { isManager, canRequest } from "../roles";
 import CheckFailedNotice from "../auth/CheckFailedNotice";
 import SignOutNotice from "../auth/SignOutNotice";
+import MobileSiteLink from "./MobileSiteLink";
 
 type ShellUser = { name: string } | null | undefined;
 
@@ -547,7 +548,10 @@ function ShellInner({
           )}
           <CheckFailedNotice />
           <SignOutNotice />
-          <div className="shell-outlet">{children}</div>
+          <div className="shell-outlet">
+            <MobileSiteLink />
+            {children}
+          </div>
         </main>
       </div>
     </div>

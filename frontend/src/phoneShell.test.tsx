@@ -192,7 +192,7 @@ describe("phone shell auth and setup gating", () => {
     await screen.findByRole("heading", { level: 2, name: "Finish setup on desktop" });
 
     const desktopLink = screen.getByRole("link", { name: /Open full desktop site/i });
-    expect(desktopLink.getAttribute("href")).toBe("/");
+    expect(desktopLink.getAttribute("href")).toBe("/?site=desktop");
     expect(desktopLink.getAttribute("target")).toBe("_blank");
     expect(desktopLink.getAttribute("rel")).toContain("noopener");
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
@@ -541,7 +541,7 @@ describe("phone account menu and theme-color sync", () => {
     expect(within(dialog).getByText("API 0.2.0 · 1a2b3c4")).toBeTruthy();
 
     const desktopLink = within(dialog).getByRole("link", { name: /Open full desktop site/i });
-    expect(desktopLink.getAttribute("href")).toBe("/");
+    expect(desktopLink.getAttribute("href")).toBe("/?site=desktop");
     expect(desktopLink.getAttribute("target")).toBe("_blank");
     expect(desktopLink.getAttribute("rel")).toContain("noopener");
 

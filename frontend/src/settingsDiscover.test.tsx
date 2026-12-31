@@ -257,6 +257,35 @@ describe("TMDB panel — Discover settings rows", () => {
     );
   });
 
+  it("invalidates title extras after a region save and after a display-language save", async () => {
+    const { client, panel } = await renderSettings({
+      "PUT /api/v1/settings/tmdb.discover_region": (req: FakeRequest) =>
+        json({ ...REGION, value: (req.body as { value: string }).value, is_set: true }),
+      "PUT /api/v1/settings/tmdb.language": (req: FakeRequest) =>
+        json({ ...LANGUAGE, value: (req.body as { value: string }).value, is_set: true }),
+    });
+    client.setQueryData(["title-extras", "movie", 603], { tagline: null });
+    const region = await within(panel).findByLabelText("Discover Region");
+
+    await userEvent.selectOptions(region, "US");
+
+    await waitFor(() =>
+      expect(client.getQueryState(["title-extras", "movie", 603])?.isInvalidated).toBe(true),
+    );
+
+    // Start again from a fresh, not-invalidated copy, then save the language.
+    client.removeQueries({ queryKey: ["title-extras", "movie", 603] });
+    client.setQueryData(["title-extras", "movie", 603], { tagline: null });
+    expect(client.getQueryState(["title-extras", "movie", 603])?.isInvalidated).toBe(false);
+
+    const language = await within(panel).findByLabelText("Display Language");
+    await userEvent.selectOptions(language, "de-DE");
+
+    await waitFor(() =>
+      expect(client.getQueryState(["title-extras", "movie", 603])?.isInvalidated).toBe(true),
+    );
+  });
+
   it("refreshes open title previews after a chip removal is saved", async () => {
     const { client, panel } = await renderSettings({
       "GET /api/v1/settings/tmdb.discover_languages": () =>

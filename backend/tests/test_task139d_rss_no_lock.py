@@ -3,6 +3,7 @@
 import itertools
 import sqlite3
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from all_togetharr.catalog.models import Title, TitleStatus, TitleType
 from all_togetharr.decisions.models import QualityProfile, Release
@@ -286,7 +287,8 @@ def test_elapsed_ms_recorded_per_indexer(client, session, monkeypatch):
     # measures exactly 50 ms for each indexer.
     counter = itertools.count(start=0, step=0.05)
     monkeypatch.setattr(
-        "all_togetharr.decisions.rss.time.monotonic", lambda: next(counter)
+        "all_togetharr.decisions.rss.time",
+        SimpleNamespace(monotonic=lambda: next(counter)),
     )
 
     run(client, session, box, adapters, now)

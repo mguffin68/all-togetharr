@@ -60,8 +60,8 @@ The first visitor creates the admin account, so finish that step before anyone e
 
    ```sh
    docker compose down
-   cp -a config config.backup
-   cp -a engine-config engine-config.backup
+   cp -a config config.backup-$(date +%F)
+   cp -a engine-config engine-config.backup-$(date +%F)
    ```
 
 2. Pull the new image and start the stack:
@@ -71,7 +71,7 @@ The first visitor creates the admin account, so finish that step before anyone e
    docker compose up -d
    ```
 
-The database upgrades itself at startup. A newer database may not open in an older image, so going back means stopping the stack and restoring the copies you made. To stay on one version, use for example `:1.0.1` in both `image:` lines.
+The database upgrades itself at startup. A newer database may not open in an older image, so going back means stopping the stack and restoring the copies you made. To stay on one version, use for example `:1.0.2` in both `image:` lines.
 
 ### Building it yourself
 
@@ -133,7 +133,7 @@ qBittorrent is optional: the compose example has a commented qBittorrent snippet
 
 ## Discovery, requests & household accounts
 
-- **TMDB Discover** — browse trending, popular, upcoming, and on-the-air rows (or search TMDB) with configurable **Discover Region** and **Discover Language** filters under **Settings > Media > TMDB**. Country of origin is shown on previews and title pages.
+- **TMDB Discover** — browse trending, popular, upcoming, and on-the-air rows (or search TMDB) with configurable **Discover Region** and **Discover Language** filters under **Settings > Media > TMDB**. Country of origin is shown on previews and title pages. Title pages and previews also show cast and crew, trailers, age rating, length, genres and the TMDB score; the server fetches the trailer pictures from YouTube.
 - **Auto-approved requests** — movie and per-season series requests are auto-approved using admin-configured defaults under **Settings > Requests**.
 - **Household accounts & roles** — four roles (`admin`, `manager`, `requester`, `viewer`), 30-day persistent sessions, local accounts, and **Jellyfin or Silo sign-in**. The first sign-in through either server creates a `requester` account automatically; local accounts can also link their Jellyfin or Silo account under **Account**.
 
@@ -160,6 +160,10 @@ Movie pages also include an embedded direct-play browser player for browser-comp
 ## Phone PWA (/m/)
 
 Open `/m/` on a phone to install All-Togetharr as a standalone home-screen PWA (`start_url: /m/discover`, `scope: /m/`). Its service worker is strictly scoped to `/m/` and caches only the app shell (never API data), keeping desktop `/` routes isolated.
+
+On a computer, installing All-Togetharr opens the desktop site (`start_url: /`, `scope: /`) as a standalone app. An app already installed on a computer updates to the desktop site on its next online launch; if it still shows the phone site, close all its windows and open it again. On a phone, installing still opens the phone site.
+
+In a phone's browser, the start page, Discover and Library open the mobile site automatically. Other pages, such as title pages, Settings and Setup, open on the desktop site. To use the desktop site on a phone, choose **Open full desktop site** in the account menu. That lasts until you close the browser tab or tap **Open mobile site**. Tablets, computers and phone browsers set to "desktop site" are not moved.
 
 - Persistent local, Jellyfin or Silo sign-in, light and dark themes, offline/unreachable banners, and a shortcut to the desktop site
 - **Discover (`/m/discover`)** — browse TMDB rows, search movies and series, view ratings and country of origin, and submit movie or per-season series requests

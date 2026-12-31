@@ -3,6 +3,63 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Must run before the manifest link below: the browser uses the first manifest it sees, so a computer gets desktop.webmanifest first. Both manifests keep id "/m/" so an app installed with the old version updates in place instead of becoming a second app. -->
+    <script id="device-site">
+      (function () {
+        // Any failure here leaves the page behaving as it did before this script.
+        // This script also moves phones to the mobile site. data-phone on
+        // <html> is the only phone check the app may use.
+        try {
+          var ua = navigator.userAgent;
+          var touch = navigator.maxTouchPoints || 0;
+          var computer = /Windows NT|CrOS/.test(ua)
+            ? true
+            : /Macintosh/.test(ua)
+              ? touch <= 1
+              : /Linux/.test(ua) &&
+                !/Android/.test(ua) &&
+                (touch === 0 ||
+                  (/x86|i[3-6]86/i.test(navigator.platform) &&
+                    matchMedia("(pointer: fine)").matches));
+          var path = location.pathname;
+          if (computer) {
+            var link = document.createElement("link");
+            link.rel = "manifest";
+            link.href = "/desktop.webmanifest";
+            document.head.appendChild(link);
+            if (
+              (path === "/m" || path.indexOf("/m/") === 0) &&
+              matchMedia("(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)").matches
+            ) {
+              history.replaceState(null, "", "/");
+            }
+          }
+          var phone =
+            !computer &&
+            (/iPhone|iPod/.test(ua) ||
+              (/Android/.test(ua) && /Mobile/.test(ua) && Math.min(screen.width, screen.height) < 600));
+          if (phone) document.documentElement.setAttribute("data-phone", "");
+          if (path === "/" && location.search === "?site=desktop") {
+            if (phone) sessionStorage.setItem("all-togetharr.site", "desktop");
+            history.replaceState(null, "", "/");
+            return;
+          }
+          if (!phone || sessionStorage.getItem("all-togetharr.site") === "desktop") return;
+          var page = path.replace(/\/+$/, "");
+          if (page === "" || page === "/discover") {
+            history.replaceState(null, "", "/m/discover");
+          } else if (page === "/library" || page === "/movies") {
+            var from = new URLSearchParams(location.search);
+            var keep = new URLSearchParams();
+            ["q", "type", "status"].forEach(function (key) {
+              if (from.get(key)) keep.set(key, from.get(key));
+            });
+            var query = keep.toString();
+            history.replaceState(null, "", "/m/library" + (query ? "?" + query : ""));
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#12306b" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e1e42" media="(prefers-color-scheme: dark)" />
