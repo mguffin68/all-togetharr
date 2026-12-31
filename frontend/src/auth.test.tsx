@@ -547,6 +547,249 @@ describe("sign in", () => {
       expect(screen.queryByLabelText("Password")).toBeNull();
     });
   });
+
+  it.each(["/", "/library?type=series", "/settings/media", "/nope"])(
+    "shows the signed-out frame with no menu or search at %s",
+    async (path) => {
+      window.history.replaceState(null, "", path);
+      api({
+        "GET /api/v1/auth/setup": () => json({ required: false }),
+        "GET /api/v1/auth/me": unauthorized,
+      });
+
+      renderApp();
+
+      expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
+      expect(window.location.pathname + window.location.search).toBe(path);
+      expect(screen.getByRole("heading", { level: 1, name: "All-Togetharr" })).toBeTruthy();
+      expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+      expect(screen.queryByRole("search")).toBeNull();
+      expect(screen.queryByLabelText("Search library and TMDB")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Open navigation" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+      await waitFor(() => expect(document.title).toBe("Sign in · All-Togetharr"));
+    },
+  );
+
+  it("signs in at /library?type=series without changing the path and query", async () => {
+    let signedIn = false;
+    window.history.replaceState(null, "", "/library?type=series");
+    api({
+      "GET /api/v1/auth/setup": () => json({ required: false }),
+      "GET /api/v1/auth/me": () => (signedIn ? json(alice) : unauthorized()),
+      "POST /api/v1/auth/login": () => {
+        signedIn = true;
+        return json(alice);
+      },
+    });
+
+    renderApp();
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(document.title).toBe("Sign in · All-Togetharr");
+    await fillCredentials("alice", "correct horse");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+    expect(screen.getByRole("search")).toBeTruthy();
+    expect(window.location.pathname).toBe("/library");
+    expect(window.location.search).toBe("?type=series");
+    await waitFor(() => expect(document.title).toBe("Library · All-Togetharr"));
+  });
+
+  it("signs in with a Silo server tab at /library?type=series", async () => {
+    let signedIn = false;
+    window.history.replaceState(null, "", "/library?type=series");
+    const { calls } = api({
+      "GET /api/v1/auth/setup": () =>
+        json({ required: false, media_server: { kind: "silo", name: "Silo" } }),
+      "GET /api/v1/auth/me": () => (signedIn ? json(alice) : unauthorized()),
+      "POST /api/v1/auth/silo": () => {
+        signedIn = true;
+        return json(alice);
+      },
+    });
+
+    renderApp();
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Silo" }));
+    await userEvent.type(screen.getByLabelText("Silo username"), "alice#Home");
+    await userEvent.type(screen.getByLabelText("Password"), "secret#123");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with Silo" }));
+
+    expect(await screen.findByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/library");
+    expect(window.location.search).toBe("?type=series");
+    await waitFor(() => expect(document.title).toBe("Library · All-Togetharr"));
+    const post = calls.find((c) => c.method === "POST" && c.path === "/api/v1/auth/silo");
+    expect(post?.body).toEqual({ username: "alice#Home", password: "secret#123" });
+  });
+
+  it.each([
+    ["auth/setup", "/api/v1/auth/setup"],
+    ["auth/me", "/api/v1/auth/me"],
+  ])("shows Loading... in the signed-out frame while %s never answers", async (_label, pendingPath) => {
+    const { calls } = api({
+      "GET /api/v1/auth/setup": () =>
+        pendingPath === "/api/v1/auth/setup"
+          ? new Promise<Response>(() => {})
+          : json({ required: false }),
+      "GET /api/v1/auth/me": () =>
+        pendingPath === "/api/v1/auth/me"
+          ? new Promise<Response>(() => {})
+          : unauthorized(),
+    });
+
+    renderApp();
+
+    await waitFor(() => expect(calls.some((c) => c.path === pendingPath)).toBe(true));
+    expect(screen.getByText("Loading...")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "All-Togetharr" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open navigation" })).toBeNull();
+    await waitFor(() => expect(document.title).toBe("All-Togetharr"));
+  });
+
+  it("shows the session error in the signed-out frame when auth/me throws", async () => {
+    api({
+      "GET /api/v1/auth/setup": () => json({ required: false }),
+      "GET /api/v1/auth/me": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+
+    renderApp();
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/can[’']t reach the server/i);
+    expect(screen.getByRole("heading", { level: 1, name: "All-Togetharr" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    await waitFor(() => expect(document.title).toBe("All-Togetharr"));
+  });
+
+  it("shows the setup error in the signed-out frame when auth/setup throws", async () => {
+    api({
+      "GET /api/v1/auth/setup": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+
+    renderApp();
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/can[’']t reach the server/i);
+    expect(screen.getByRole("heading", { level: 1, name: "All-Togetharr" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    await waitFor(() => expect(document.title).toBe("All-Togetharr"));
+  });
+
+  it("keeps the menu when auth/me fails on a refetch while signed in", async () => {
+    let fail = false;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    api({
+      "GET /api/v1/auth/setup": () => json({ required: false }),
+      "GET /api/v1/auth/me": () => {
+        if (fail) throw new TypeError("Failed to fetch");
+        return json(alice);
+      },
+      "GET /api/v1/health/checks": () =>
+        json({ items: [], checked_at: "2026-01-01T12:00:00Z" }),
+    });
+
+    renderApp(client);
+    expect(await screen.findByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+
+    fail = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["auth-me"] });
+    });
+
+    expect(client.getQueryState(["auth-me"])?.error).toBeTruthy();
+    // Home has alerts of its own (its unmocked calls answer 404): wait for this one.
+    const message = await screen.findByText(/can[’']t reach the server/i);
+    expect(message.getAttribute("role")).toBe("alert");
+    expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+  });
+
+  it("returns to the signed-out frame with no menu and the sign-in title on sign out", async () => {
+    let signedIn = true;
+    window.history.replaceState(null, "", "/discover");
+    api({
+      "GET /api/v1/auth/setup": () => json({ required: false }),
+      "GET /api/v1/auth/me": () => (signedIn ? json(alice) : unauthorized()),
+      "POST /api/v1/auth/logout": () => {
+        signedIn = false;
+        return noContent();
+      },
+    });
+
+    renderApp();
+    await screen.findByRole("navigation", { name: "Main navigation" });
+    const header = screen.getByRole("banner");
+    await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/");
+    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    expect(screen.queryByRole("search")).toBeNull();
+    await waitFor(() => expect(document.title).toBe("Sign in · All-Togetharr"));
+  });
+
+  it("clears the sign-in tab title when a guide admin signs in from /", async () => {
+    let signedIn = false;
+    api({
+      "GET /api/v1/auth/setup": () => json({ required: false }),
+      "GET /api/v1/auth/me": () => (signedIn ? json(guideAlice) : unauthorized()),
+      "POST /api/v1/auth/login": () => {
+        signedIn = true;
+        return json(guideAlice);
+      },
+      ...setupStepRoutes(),
+    });
+
+    renderApp();
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(document.title).toBe("Sign in · All-Togetharr");
+    await fillCredentials("alice", "correct horse");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Step 2 of 6: TMDB key" }),
+    ).toBeTruthy();
+    expect(window.location.pathname).toBe("/setup/tmdb");
+    await waitFor(() => expect(document.title).toBe("All-Togetharr"));
+    expect(document.title).not.toBe("Sign in · All-Togetharr");
+  });
+
+  it("shows no Menu button in the signed-out frame on a narrow screen", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("max-width: 767px"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    api({
+      "GET /api/v1/auth/setup": () => json({ required: false }),
+      "GET /api/v1/auth/me": unauthorized,
+    });
+
+    renderApp();
+
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open navigation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+  });
 });
 
 describe("sign-in error and password cleanup", () => {

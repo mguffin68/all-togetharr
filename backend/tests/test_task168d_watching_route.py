@@ -1,4 +1,4 @@
-"""Task 168d — GET /api/v1/watching (Gitea #113)."""
+"""Task 168d — GET /api/v1/watching (#113)."""
 
 from sqlalchemy import select
 
@@ -85,6 +85,12 @@ class FakeClient:
         if self._factory.resume_error is not None:
             raise self._factory.resume_error
         return self._factory.resume_result
+
+    def next_up_items(self, user_id, limit=16):
+        return []
+
+    def recent_played_series_dates(self, user_id, limit=24):
+        return {}
 
 
 class FakeFactory:
@@ -175,6 +181,7 @@ def test_linked_requester_sees_only_own_session_and_resume(client):
             "runtime_seconds": 10200,
             "jellyfin_url": "http://jf.test/web/#/details?id=r1",
             "poster_url": None,
+            "next_up": False,
         }
     ]
     assert fake.resume_calls == [A]

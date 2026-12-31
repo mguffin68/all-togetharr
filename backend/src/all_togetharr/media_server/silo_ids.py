@@ -26,6 +26,7 @@ _TAG_EPISODE = 0xC3
 _TAG_LOCAL = 0xC4
 _LOCAL_HASH_LEN = 14
 _MAX_UINT64 = (1 << 64) - 1
+_MAX_CONTENT_ID_LEN = 128
 
 _PROVIDER_TO_CODE = {"tmdb": 1, "imdb": 2, "tvdb": 3}
 _CODE_TO_PROVIDER = {1: "tmdb", 2: "imdb", 3: "tvdb"}
@@ -79,6 +80,25 @@ def content_id(item_id: str) -> str | None:
     if rebuilt != raw:
         return None
     return decoded
+
+
+def poster_item_id(content: object) -> str | None:
+    """Return the item id (32 lowercase hex) whose poster represents ``content``.
+
+    The reverse of ``content_id``. An episode's content id embeds its series
+    (``episode-tvdb-296762-1-5``), so it gives the series' item id; anything
+    else gives its own. ``None`` for an id Silo could not have packed.
+    """
+    if not isinstance(content, str) or len(content) > _MAX_CONTENT_ID_LEN:
+        return None
+    parts = content.strip().split("-")
+    if parts[0] == "episode" and len(parts) == 5:
+        content = f"series-{parts[1]}-{parts[2]}"
+    packed = _pack(content)
+    if packed is None:
+        return None
+    plain = (bytes([2]) + packed.ljust(15, b"\x00")).hex()
+    return plain if content_id(plain) is not None else None
 
 
 def _normalize_provider_id(provider: str, raw: str) -> str | None:

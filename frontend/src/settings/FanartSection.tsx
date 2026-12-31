@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchApi, ApiError } from "../api";
+import { fetchApi, ApiError, StaleSessionError } from "../api";
+import { currentSession } from "../session";
 
 interface SettingResponse {
   key: string;
@@ -61,6 +62,11 @@ export default function FanartSection() {
 
   const saveMut = useMutation({
     mutationFn: async () => {
+      const startedIn = currentSession();
+      const stillCurrent = () => {
+        if (startedIn !== currentSession()) throw new StaleSessionError();
+      };
+      stillCurrent();
       if (enabledChanged) {
         await fetchApi("/api/v1/settings/fanart.enabled", {
           method: "PUT",
@@ -68,12 +74,14 @@ export default function FanartSection() {
         });
       }
       if (apiKey.trim() !== "") {
+        stillCurrent();
         await fetchApi("/api/v1/settings/fanart.api_key", {
           method: "PUT",
           body: JSON.stringify({ value: apiKey.trim() }),
         });
       }
       if (clientKey.trim() !== "") {
+        stillCurrent();
         await fetchApi("/api/v1/settings/fanart.client_key", {
           method: "PUT",
           body: JSON.stringify({ value: clientKey.trim() }),

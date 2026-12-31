@@ -1,4 +1,4 @@
-"""Import list API routes (Task 165g, Gitea #79)."""
+"""Import list API routes (Task 165g, #79)."""
 
 from __future__ import annotations
 

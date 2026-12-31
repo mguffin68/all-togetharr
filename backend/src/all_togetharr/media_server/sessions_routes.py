@@ -1,4 +1,4 @@
-"""Sessions routes: GET /api/v1/sessions (Task 167b, Gitea #80)."""
+"""Sessions routes: GET /api/v1/sessions (Task 167b, #80)."""
 
 from typing import Annotated
 

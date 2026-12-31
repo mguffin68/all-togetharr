@@ -1,6 +1,6 @@
-import { useState, useEffect, Fragment } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { fetchApi, ApiError } from "../api";
+import { useState, Fragment } from "react";
+import { ApiError } from "../api";
+import { useSavedForm } from "../useSavedForm";
 import {
   useChannels,
   useSettings,
@@ -14,17 +14,20 @@ import {
   type EventName,
   type ChannelType,
   type Channel,
+  type SettingsForm,
+  type SettingsResponse,
 } from "./useNotifications";
 
 // ── ntfy server settings panel ─────────────────────────────────────
 
-function NtfyServerPanel() {
-  const [draft, setDraft] = useState("");
-  const [appUrlDraft, setAppUrlDraft] = useState("");
-  const [statusMsg, setStatusMsg] = useState("");
+function savedValues(data: SettingsResponse | undefined): SettingsForm {
+  return { ntfy_base_url: data?.ntfy_base_url ?? "", app_url: data?.app_url ?? "" };
+}
 
+function NtfyServerPanel() {
   const settingsQuery = useSettings();
-  const normalizedUrl = draft.trim().toLowerCase();
+  const { form, changed, edit, keep, finish } = useSavedForm(savedValues(settingsQuery.data));
+  const normalizedUrl = form.ntfy_base_url.trim().toLowerCase();
   let isNtfySh = false;
   if (normalizedUrl) {
     try {
@@ -35,30 +38,28 @@ function NtfyServerPanel() {
   }
   const showHelp = normalizedUrl !== "" && !isNtfySh;
 
-  // Sync drafts when settings load (bug 10: useEffect, not setState during render)
-  useEffect(() => {
-    if (settingsQuery.data) {
-      setDraft(settingsQuery.data.ntfy_base_url);
-      setAppUrlDraft(settingsQuery.data.app_url ?? "");
-    }
-  }, [settingsQuery.data]);
-
-  const saveMutation = useSaveSettings(() => {
-    setStatusMsg("Saved.");
-  });
+  const saveMutation = useSaveSettings((answer, sent) => finish(sent, savedValues(answer)));
 
   const error = (saveMutation.error as ApiError | null)?.message ?? null;
-  const handleClearStatus = () => setStatusMsg("");
 
-  if (settingsQuery.isPending) {
+  if (!settingsQuery.data) {
     return (
       <section className="panel settings-panel">
         <h2 className="panel-head">ntfy server</h2>
         <div className="panel-body">
-          <div className="settings-row">
-            <span className="skeleton" />
-            <span className="skeleton" />
-          </div>
+          {settingsQuery.isPending ? (
+            <div className="settings-row">
+              <span className="skeleton" />
+              <span className="skeleton" />
+            </div>
+          ) : (
+            <p className="panel-error">
+              Couldn&apos;t load the ntfy server settings.{" "}
+              <button className="retry-btn" onClick={() => settingsQuery.refetch()}>
+                Retry
+              </button>
+            </p>
+          )}
         </div>
       </section>
     );
@@ -74,11 +75,8 @@ function NtfyServerPanel() {
           className="settings-field"
           type="url"
           placeholder="https://ntfy.sh"
-          value={draft}
-          onChange={(e) => {
-            handleClearStatus();
-            setDraft(e.target.value);
-          }}
+          value={form.ntfy_base_url}
+          onChange={(e) => edit({ ntfy_base_url: e.target.value })}
           disabled={saveMutation.isPending}
           aria-describedby={showHelp ? "ntfy-server-help" : undefined}
         />
@@ -105,11 +103,8 @@ function NtfyServerPanel() {
           className="settings-field"
           type="url"
           placeholder="https://media.example.com"
-          value={appUrlDraft}
-          onChange={(e) => {
-            handleClearStatus();
-            setAppUrlDraft(e.target.value);
-          }}
+          value={form.app_url}
+          onChange={(e) => edit({ app_url: e.target.value })}
           disabled={saveMutation.isPending}
           aria-describedby="app-url-help"
         />
@@ -120,18 +115,16 @@ function NtfyServerPanel() {
         {error && <p className="panel-error mt-2">{error}</p>}
         <button
           className="btn btn--primary mt-2"
-          onClick={() =>
-            saveMutation.mutate({
-              ntfy_base_url: draft,
-              app_url: appUrlDraft,
-            })
-          }
+          onClick={() => {
+            keep();
+            saveMutation.mutate(form);
+          }}
           disabled={saveMutation.isPending}
         >
           Save
         </button>
         <p className="mute mt-2" role="status" aria-live="polite">
-          {statusMsg}
+          {saveMutation.isSuccess && !changed ? "Saved." : ""}
         </p>
       </div>
     </section>

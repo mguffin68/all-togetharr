@@ -1,4 +1,4 @@
-"""Task B1: live queue status overlay and per-row poll errors (Gitea #22).
+"""Task B1: live queue status overlay and per-row poll errors (#22).
 
 Covers:
   - GET /api/v1/downloads with state=active: live overlay from client

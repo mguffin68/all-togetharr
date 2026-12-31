@@ -1,4 +1,4 @@
-"""Task 123b — Discord embed fields and link URL on Message (Gitea #56 follow-up).
+"""Task 123b — Discord embed fields and link URL on Message (#56 follow-up).
 
 Covers the ``fields`` and ``url`` additions to ``Message`` and their rendering
 in the Discord embed, plus the guarantee that the other senders (ntfy,

@@ -1,8 +1,9 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { FocusEvent, ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, fetchApi } from "../api";
+import { RailNav, useRailScroll } from "../components/RailNav";
 import { isManager } from "../roles";
 import { useMediaServerName } from "../mediaServer";
 
@@ -196,6 +197,7 @@ export interface ResumeItem {
   runtime_seconds: number | null;
   jellyfin_url: string | null;
   poster_url: string | null;
+  next_up?: boolean;
 }
 
 export interface WatchingLiveItem extends Session {
@@ -221,6 +223,9 @@ export function useWatching() {
 }
 
 export function remainingText(item: ResumeItem): string {
+  if (item.next_up === true) {
+    return "Next episode";
+  }
   if (item.runtime_seconds === null) {
     return `Stopped at ${formatClock(item.position_seconds)}`;
   }
@@ -229,10 +234,92 @@ export function remainingText(item: ResumeItem): string {
 }
 
 function resumePercent(item: ResumeItem): number | null {
+  if (item.next_up === true) {
+    return null;
+  }
   if (item.runtime_seconds === null || item.runtime_seconds <= 0) {
     return null;
   }
   return Math.min(100, Math.round((item.position_seconds / item.runtime_seconds) * 100));
+}
+
+const FOCUS_SCROLL_PAD = 14;
+const FOCUS_RING_MARGIN = 4;
+
+function isFocusVisible(el: HTMLElement): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
+function WatchingRail({
+  title,
+  itemCount,
+  children,
+}: {
+  title: string;
+  itemCount: number;
+  children: ReactNode;
+}) {
+  const rail = useRailScroll({ itemCount, snaps: false });
+
+  function handleFocus(e: FocusEvent<HTMLDivElement>) {
+    const el = rail.railRef.current;
+    const target = e.target;
+    if (!el || !(target instanceof HTMLAnchorElement) || !isFocusVisible(target)) {
+      return;
+    }
+    const card = target.closest("figure");
+    if (!card || !el.contains(card)) return;
+    const railRect = el.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    if (railRect.width <= 0 || cardRect.width <= 0) return;
+
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    let next = el.scrollLeft;
+    if (cardRect.left < railRect.left + FOCUS_RING_MARGIN) {
+      next = Math.max(
+        0,
+        el.scrollLeft - (railRect.left - cardRect.left) - FOCUS_SCROLL_PAD,
+      );
+    } else if (cardRect.right > railRect.right - FOCUS_RING_MARGIN) {
+      next = Math.min(
+        maxScroll,
+        el.scrollLeft + (cardRect.right - railRect.right) + FOCUS_SCROLL_PAD,
+      );
+    }
+    if (next !== el.scrollLeft) {
+      el.scrollLeft = next;
+      rail.updateEdges();
+    }
+  }
+
+  return (
+    <>
+      <div className="watching-sub-head">
+        <h3 className="watching-sub">{title}</h3>
+        {rail.hasOverflow && (
+          <RailNav
+            label={title}
+            backDisabled={rail.atStart}
+            forwardDisabled={rail.atEnd}
+            onBack={() => rail.slide(-1)}
+            onForward={() => rail.slide(1)}
+          />
+        )}
+      </div>
+      <div
+        className="posters discover-rail watching-rail"
+        ref={rail.railRef}
+        onScroll={rail.updateEdges}
+        onFocus={handleFocus}
+      >
+        {children}
+      </div>
+    </>
+  );
 }
 
 export function WatchingPanel({ role }: { role?: string | null }) {
@@ -299,14 +386,17 @@ export function WatchingPanel({ role }: { role?: string | null }) {
       <>
         {data.live.length > 0 && (
           <>
-            <h3 className="watching-sub">Now playing</h3>
-            <div className="posters discover-rail watching-rail">
+            <WatchingRail title="Now playing" itemCount={shown.length}>
               {shown.map((s) => {
                 const percent = progressPercent(s);
                 return (
                   <figure className="watching-card" key={s.id}>
                     {posterNode(s.id, s.poster_url, s.title)}
-                    {percent !== null && <ProgressBar percent={percent} label={s.title} />}
+                    {percent !== null ? (
+                      <ProgressBar percent={percent} label={s.title} />
+                    ) : (
+                      <div className="watching-bar-space" aria-hidden="true" />
+                    )}
                     <figcaption title={s.title}>{s.title}</figcaption>
                     <p className="watching-meta mute">
                       {s.user} · {playMethodLabel(s)}
@@ -314,7 +404,7 @@ export function WatchingPanel({ role }: { role?: string | null }) {
                   </figure>
                 );
               })}
-            </div>
+            </WatchingRail>
             {rest > 0 && <p className="watching-more mute">+{rest} more</p>}
           </>
         )}
@@ -332,34 +422,39 @@ export function WatchingPanel({ role }: { role?: string | null }) {
             <Link className="link" to="/account">Account</Link>
           </p>
         ) : data.resume.length > 0 ? (
-          <>
-            <h3 className="watching-sub">Continue watching</h3>
-            <div className="posters discover-rail watching-rail">
-              {data.resume.map((item) => {
-                const percent = resumePercent(item);
-                const poster = posterNode(item.id, item.poster_url, item.title);
-                return (
-                  <figure className="watching-card" key={item.id}>
-                    {item.jellyfin_url !== null ? (
-                      <a
-                        href={item.jellyfin_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Resume ${item.title} in ${serverName}`}
-                      >
-                        {poster}
-                      </a>
-                    ) : (
-                      poster
-                    )}
-                    {percent !== null && <ProgressBar percent={percent} label={item.title} />}
-                    <figcaption title={item.title}>{item.title}</figcaption>
-                    <p className="watching-meta mute">{remainingText(item)}</p>
-                  </figure>
-                );
-              })}
-            </div>
-          </>
+          <WatchingRail title="Continue watching" itemCount={data.resume.length}>
+            {data.resume.map((item) => {
+              const percent = resumePercent(item);
+              const poster = posterNode(item.id, item.poster_url, item.title);
+              return (
+                <figure className="watching-card" key={item.id}>
+                  {item.jellyfin_url !== null ? (
+                    <a
+                      href={item.jellyfin_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={
+                        item.next_up === true
+                          ? `Play ${item.title} in ${serverName}`
+                          : `Resume ${item.title} in ${serverName}`
+                      }
+                    >
+                      {poster}
+                    </a>
+                  ) : (
+                    poster
+                  )}
+                  {percent !== null ? (
+                    <ProgressBar percent={percent} label={item.title} />
+                  ) : (
+                    <div className="watching-bar-space" aria-hidden="true" />
+                  )}
+                  <figcaption title={item.title}>{item.title}</figcaption>
+                  <p className="watching-meta mute">{remainingText(item)}</p>
+                </figure>
+              );
+            })}
+          </WatchingRail>
         ) : null}
         {data.linked && !reconnect && data.live.length === 0 && data.resume.length === 0 && (
           <p className="panel-off">Nothing in progress.</p>
@@ -370,18 +465,14 @@ export function WatchingPanel({ role }: { role?: string | null }) {
 
   const headerLink: ReactNode =
     isPending || error
-      ? isManager(role)
-        ? <Link to="/system">System</Link>
-        : null
+      ? null
       : !data.configured
         ? role === "admin"
           ? <Link to="/settings/media-server">Set up</Link>
           : null
         : !data.linked
           ? <Link to="/account">Link account</Link>
-          : isManager(role)
-            ? <Link to="/system">System</Link>
-            : null;
+          : null;
 
   return (
     <section className="panel panel-home-watching">

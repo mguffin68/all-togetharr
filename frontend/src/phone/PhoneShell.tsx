@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router";
 import { ApiError } from "../api";
@@ -12,7 +12,9 @@ import {
 } from "../components/icons";
 import { registerPhoneServiceWorker } from "../pwa/registerSw";
 import { useOnlineStatus } from "../pwa/useOnlineStatus";
+import { userIdentity } from "../session";
 import PhoneAccountMenu from "./PhoneAccountMenu";
+import SignOutNotice from "../auth/SignOutNotice";
 import PhoneDiscoverView from "./PhoneDiscoverView";
 import PhoneLibraryView from "./PhoneLibraryView";
 import PhoneLoginView from "./PhoneLoginView";
@@ -157,7 +159,8 @@ export default function PhoneShell({
   const renderBody = () => {
     if (user) {
       return (
-        <>
+        <Fragment key={userIdentity(user)}>
+          <SignOutNotice phone />
           {renderBanner()}
           <Routes>
             <Route path="/m" element={<Navigate to="/m/discover" replace />} />
@@ -166,7 +169,7 @@ export default function PhoneShell({
             <Route path="/m/library" element={<PhoneLibraryView role={role} />} />
             <Route path="*" element={<Navigate to="/m/discover" replace />} />
           </Routes>
-        </>
+        </Fragment>
       );
     }
 

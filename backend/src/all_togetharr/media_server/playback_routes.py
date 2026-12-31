@@ -1,4 +1,4 @@
-"""Task 179 (Gitea #81): the embedded player's play routes.
+"""Task 179 (#81): the embedded player's play routes.
 
 POST /api/v1/play/{item_id}/info   -- playback info + plan for the player.
 GET  /api/v1/play/{item_id}/stream -- proxied media stream (Range passthrough).

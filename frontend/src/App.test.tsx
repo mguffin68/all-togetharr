@@ -74,7 +74,7 @@ describe("app shell", () => {
   it("renders the name and the main landmark", () => {
     renderApp();
 
-    expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "All-Togetharr" })).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
   });
 

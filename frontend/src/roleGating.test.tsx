@@ -817,7 +817,7 @@ describe("guided setup last screen in the whole App", () => {
       ).toEqual([{ state: "checklist" }, { state: "checklist" }]);
     });
 
-    it("keeps the signed-out login on /setup/ready when a save finishes after signing out", async () => {
+    it("keeps the signed-out login on the start page when a save finishes after signing out", async () => {
       let resolvePut!: (response: Response) => void;
       const gate = new Promise<Response>((resolve) => {
         resolvePut = resolve;
@@ -847,7 +847,7 @@ describe("guided setup last screen in the whole App", () => {
         await new Promise((resolve) => setTimeout(resolve, 30));
       });
 
-      expect(window.location.pathname).toBe("/setup/ready");
+      expect(window.location.pathname).toBe("/");
       expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
       expect(screen.queryByRole("heading", { level: 1, name: "Import movies" })).toBeNull();
       expect(screen.queryByRole("heading", { level: 1, name: "Home" })).toBeNull();
@@ -895,10 +895,99 @@ describe("guided setup last screen in the whole App", () => {
         resolveLogout(json({ ok: true }));
       });
       expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
-      expect(window.location.pathname).toBe("/setup/ready");
+      expect(window.location.pathname).toBe("/");
     });
 
-    it("does not move a different user who signs in while a save is in flight", async () => {
+    it("leaves a step page to Home after a failed sign-out (500)", async () => {
+      const { api } = renderApp(
+        "/setup/tmdb",
+        {
+          ...lastScreenApi("guide", false),
+          "POST /api/v1/auth/logout": () => json({ ok: true }, 500),
+        },
+        { strict },
+      );
+
+      expect(
+        await screen.findByRole("heading", { level: 2, name: "Step 2 of 6: TMDB key" }),
+      ).toBeTruthy();
+      const header = screen.getByRole("banner");
+      await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+      await waitFor(() =>
+        expect(
+          api.calls.some((c) => c.method === "POST" && c.path === "/api/v1/auth/logout"),
+        ).toBe(true),
+      );
+      expect(window.location.pathname).toBe("/setup/tmdb");
+
+      await userEvent.click(screen.getByRole("button", { name: "Finish later" }));
+      await waitFor(() => expect(window.location.pathname).toBe("/"));
+      expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
+    });
+
+    it("leaves the last page to the add movie page after a failed sign-out (network error)", async () => {
+      const { api } = renderApp(
+        "/setup/ready",
+        {
+          ...lastScreenApi("guide", true),
+          "POST /api/v1/auth/logout": () => {
+            throw new TypeError("Failed to fetch");
+          },
+        },
+        { strict },
+      );
+
+      expect(await screen.findByRole("heading", { level: 2, name: "All set" })).toBeTruthy();
+      const header = screen.getByRole("banner");
+      await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+      await waitFor(() =>
+        expect(
+          api.calls.some((c) => c.method === "POST" && c.path === "/api/v1/auth/logout"),
+        ).toBe(true),
+      );
+      expect(window.location.pathname).toBe("/setup/ready");
+
+      await userEvent.click(screen.getByRole("link", { name: "Add your first movie" }));
+      await waitFor(() => expect(window.location.pathname).toBe("/movies/add"));
+      expect(await screen.findByRole("heading", { level: 1, name: "Add movie" })).toBeTruthy();
+    });
+
+    it("leaves a step page to Home, then shows sign in when a held-open sign-out answers", async () => {
+      let resolveLogout!: (response: Response) => void;
+      const logoutGate = new Promise<Response>((resolve) => {
+        resolveLogout = resolve;
+      });
+      const { api } = renderApp(
+        "/setup/tmdb",
+        {
+          ...lastScreenApi("guide", false),
+          "POST /api/v1/auth/logout": () => logoutGate,
+        },
+        { strict },
+      );
+
+      expect(
+        await screen.findByRole("heading", { level: 2, name: "Step 2 of 6: TMDB key" }),
+      ).toBeTruthy();
+      const header = screen.getByRole("banner");
+      await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+      await waitFor(() =>
+        expect(
+          api.calls.some((c) => c.method === "POST" && c.path === "/api/v1/auth/logout"),
+        ).toBe(true),
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Finish later" }));
+      await waitFor(() => expect(window.location.pathname).toBe("/"));
+      expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
+
+      await act(async () => {
+        resolveLogout(json({ ok: true }));
+      });
+      expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
+    });
+
+    it("does not take a different user out of the setup when an old save finishes", async () => {
       let currentUser = "alice";
       let resolvePut!: (response: Response) => void;
       const gate = new Promise<Response>((resolve) => {
@@ -947,10 +1036,11 @@ describe("guided setup last screen in the whole App", () => {
         await new Promise((resolve) => setTimeout(resolve, 30));
       });
 
-      expect(window.location.pathname).toBe("/setup/ready");
+      // Bob starts at "/", which opens the guide on his first open step.
+      expect(window.location.pathname).toBe("/setup/indexers");
       expect(screen.queryByRole("heading", { level: 1, name: "Home" })).toBeNull();
       expect(
-        screen.getByRole("heading", { level: 2, name: "Almost there" }),
+        screen.getByRole("heading", { level: 2, name: "Step 4 of 6: Indexers" }),
       ).toBeTruthy();
       expect(client.getQueryData(["auth-me"])).toEqual(bob);
     });

@@ -1,4 +1,4 @@
-"""Task 167b — GET /api/v1/sessions (Gitea #80)."""
+"""Task 167b — GET /api/v1/sessions (#80)."""
 
 from sqlalchemy import select
 

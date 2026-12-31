@@ -210,3 +210,40 @@ def test_a_missing_body_field_is_rejected(client):
     response = client.patch(NTFY_TOPIC, json={})
 
     assert response.status_code == 422
+
+
+# ── Whose topic it is ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("topic", ["anas-secret", None, "a b"])
+def test_a_topic_typed_by_someone_else_is_refused(client, topic):
+    """Another tab signed in Mike while Ana's page was still open."""
+    ana = add_user(client, name="Ana", role=Role.REQUESTER)
+    mike = add_user(client, name="Mike")
+    sign_in(client, name="Ana")
+    client.patch(NTFY_TOPIC, json={"ntfy_topic": "anas-topic"})
+    sign_in(client, name="Mike")
+    client.patch(NTFY_TOPIC, json={"ntfy_topic": "mikes-topic"})
+
+    response = client.patch(NTFY_TOPIC, json={"ntfy_topic": topic, "user_id": ana})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Someone else is signed in now. Nothing was saved."
+    )
+    assert user_topic(client, mike) == "mikes-topic"
+    assert user_topic(client, ana) == "anas-topic"
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_topic_is_saved_with_the_right_user_or_with_none_named(client, named):
+    user_id = add_user(client)
+    sign_in(client)
+
+    response = client.patch(
+        NTFY_TOPIC,
+        json={"ntfy_topic": "mine", "user_id": user_id if named else None},
+    )
+
+    assert response.status_code == 200
+    assert user_topic(client, user_id) == "mine"

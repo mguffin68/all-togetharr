@@ -102,8 +102,12 @@ export default function IndexerCatalogue({
   useEffect(() => {
     if (!data) return;
     const pages = Math.ceil(data.total / PAGE_SIZE);
-    if (page > pages) setPage(Math.max(1, pages));
-  }, [data, page]);
+    if (page <= Math.max(1, pages)) return;
+    // Every other cached page was read before the catalogue shrank: drop them,
+    // so the last page is loaded again instead of showing the old total first.
+    queryClient.removeQueries({ queryKey: ["indexer-definitions"], type: "inactive" });
+    setPage(Math.max(1, pages));
+  }, [data, page, queryClient]);
 
   const refreshMutation = useMutation({
     mutationFn: () =>
@@ -128,6 +132,9 @@ export default function IndexerCatalogue({
   const start = total === 0 ? 0 : (displayPage - 1) * PAGE_SIZE + 1;
   const end = Math.min(displayPage * PAGE_SIZE, total);
   const hasFilter = q !== "" || type !== "" || language !== "";
+
+  // Past the last page: the effect above is moving to it, so keep loading.
+  const loading = isPending || (data !== undefined && page > Math.max(1, totalPages));
 
   const errorMessage =
     error instanceof ApiError
@@ -230,7 +237,7 @@ export default function IndexerCatalogue({
           )}
         </div>
 
-        {isPending &&
+        {loading &&
           Array.from({ length: 5 }, (_, i) => (
             <div key={i} className="settings-row">
               <span className="skeleton" />
@@ -248,7 +255,7 @@ export default function IndexerCatalogue({
           </div>
         )}
 
-        {!isPending && !isError && total === 0 && !hasFilter && (
+        {!loading && !isError && total === 0 && !hasFilter && (
           <div>
             <p className="panel-off">The definition catalogue has not been downloaded yet.</p>
             <p className="help-text">
@@ -257,11 +264,11 @@ export default function IndexerCatalogue({
           </div>
         )}
 
-        {!isPending && !isError && total === 0 && hasFilter && (
+        {!loading && !isError && total === 0 && hasFilter && (
           <p className="panel-off">No definitions match these filters.</p>
         )}
 
-        {!isPending && !isError && total > 0 && (
+        {!loading && !isError && total > 0 && (
           <div>
             <table className="settings-table">
               <thead>

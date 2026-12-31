@@ -1,4 +1,4 @@
-"""Task 144b (Gitea #99): a successful import clears the download's error_kind."""
+"""Task 144b (#99): a successful import clears the download's error_kind."""
 from all_togetharr.catalog.models import RootFolder, Title, TitleStatus, TitleType
 from tests.test_task62c_series_import_download import (  # noqa: F401
     _create_download,

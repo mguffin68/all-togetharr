@@ -1,10 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router";
 import Shell from "./shell/Shell";
 import HomePage from "./home/HomePage";
-import { fetchApi, ApiError } from "./api";
+import { fetchApi, fetchMe, ApiError } from "./api";
+import { PageUserContext, currentSession, setSessionUser, userIdentity, watchSession } from "./session";
+import { CheckFailedContext } from "./auth/CheckFailedNotice";
+import { SignOutContext } from "./auth/SignOutNotice";
+import { DeleteWarningProvider } from "./components/DeleteWarning";
 import LibraryPage from "./library/LibraryPage";
 import LibraryImportPage from "./library/LibraryImportPage";
 import QueuePage from "./queue/QueuePage";
@@ -26,6 +30,7 @@ import { isManager, canRequest } from "./roles";
 import ManagersOnly from "./shell/ManagersOnly";
 import LoginForm from "./auth/LoginForm";
 import SetupForm from "./auth/SetupForm";
+import SignedOutFrame from "./auth/SignedOutFrame";
 import SetupFrame, { ACCOUNT_RAIL_STEPS } from "./setup/SetupFrame";
 import SetupPage from "./setup/SetupPage";
 import RouteErrorBoundary from "./shell/RouteErrorBoundary";
@@ -42,12 +47,32 @@ function IndexersRedirect() {
   return <Navigate to={"/settings/indexers" + location.search} replace />;
 }
 
+interface CheckQuery {
+  isLoading: boolean;
+  data?: unknown;
+  error: unknown;
+}
+
+/**
+ * The failure of a repeated check that got no answer. It says nothing about who is signed in, so
+ * the last answer still counts. Any other failure, or one of the first check, is not passing.
+ */
+function passingFailure({ data, error }: CheckQuery): ApiError | null {
+  const unanswered = error instanceof ApiError && (error.status === 0 || error.status >= 500);
+  return unanswered && data !== undefined ? error : null;
+}
+
+const withoutPassingFailure = (query: CheckQuery): CheckQuery => ({
+  isLoading: query.isLoading,
+  error: passingFailure(query) ? null : query.error,
+});
+
 interface ShellContentProps {
   user: { name: string } | null | undefined;
   role: string | null;
   onLogout: () => void;
-  setupQuery: { isLoading: boolean; error: unknown };
-  meQuery: { isLoading: boolean; error: unknown };
+  setupQuery: CheckQuery;
+  meQuery: CheckQuery;
   setupRequired: boolean;
   setupMutation: UseMutationResult<unknown, Error, { name: string; password: string }>;
   loginMutation: UseMutationResult<unknown, Error, { name: string; password: string }>;
@@ -78,9 +103,7 @@ function ShellContent({
   const isAdmin = role === "admin";
   const setupActive =
     !!user && isAdmin && (setupState === "guide" || setupState === "checklist");
-  const userKey = user
-    ? `${(user as { id?: unknown }).id ?? ""}:${(user as { name?: unknown }).name ?? ""}`
-    : null;
+  const userKey = userIdentity(user);
   const [leavingSetup, setLeavingSetup] = useState<{
     userKey: string;
     path: string;
@@ -176,7 +199,7 @@ function ShellContent({
       return <Navigate to="/" replace />;
     }
     return (
-      <Routes>
+      <Routes key={userKey}>
         <Route
           path="/setup"
           element={<SetupPage onLogout={onLogout} onLeaveSetup={handleLeaveSetup} />}
@@ -245,8 +268,18 @@ function ShellContent({
     );
   };
 
+  if (!user) {
+    const signedOutTitle =
+      !setupQuery.isLoading && !meQuery.isLoading && !setupError && !meError
+        ? "Sign in · All-Togetharr"
+        : "All-Togetharr";
+    return (
+      <SignedOutFrame documentTitle={signedOutTitle}>{renderContent()}</SignedOutFrame>
+    );
+  }
+
   return (
-    <Shell user={user} onLogout={onLogout} subtitle={shellSubtitle} role={role}>
+    <Shell key={userKey} user={user} onLogout={onLogout} subtitle={shellSubtitle} role={role}>
       {renderContent()}
     </Shell>
   );
@@ -258,6 +291,7 @@ interface RootRouterProps extends ShellContentProps {
   onRetry: () => void;
   isRetrying: boolean;
   setupData: unknown;
+  onPageChange: () => void;
 }
 
 function RootRouter({
@@ -266,9 +300,13 @@ function RootRouter({
   onRetry,
   isRetrying,
   setupData,
+  onPageChange,
   ...shellProps
 }: RootRouterProps) {
   const location = useLocation();
+  const onPageChangeRef = useRef(onPageChange);
+  onPageChangeRef.current = onPageChange;
+  useEffect(() => onPageChangeRef.current(), [location.pathname]);
   if (isPhonePath(location.pathname)) {
     return (
       <PhoneShell
@@ -292,7 +330,16 @@ function RootRouter({
       />
     );
   }
-  return <ShellContent {...shellProps} />;
+  const failure = passingFailure(shellProps.setupQuery) ?? passingFailure(shellProps.meQuery);
+  return (
+    <CheckFailedContext value={failure?.message ?? null}>
+      <ShellContent
+        {...shellProps}
+        setupQuery={withoutPassingFailure(shellProps.setupQuery)}
+        meQuery={withoutPassingFailure(shellProps.meQuery)}
+      />
+    </CheckFailedContext>
+  );
 }
 
 export default function App() {
@@ -313,20 +360,29 @@ export default function App() {
 
   const meQuery = useQuery({
     queryKey: ["auth-me"],
-    queryFn: async () => {
-      try {
-        return await fetchApi("/api/v1/auth/me");
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          return null;
-        }
-        throw err;
-      }
-    },
+    queryFn: fetchMe,
     enabled: (setupQuery.data as { required?: boolean } | undefined)?.required === false,
   });
 
   const queryClient = useQueryClient();
+
+  const signingOutRef = useRef<number | null>(null);
+  const [routerKey, setRouterKey] = useState(0);
+
+  useEffect(
+    () =>
+      watchSession(queryClient, (person, next) => {
+        // A session that ended by itself keeps the address, so the same person can go on there.
+        const askedFor = signingOutRef.current === currentSession();
+        if (next === null ? !askedFor : next === person) return;
+        // Replace the address before React draws the change, then start a new router on it.
+        // navigate() would draw the old page for the new user first.
+        const start = isPhonePath(window.location.pathname) ? "/m/discover" : "/";
+        window.history.replaceState(null, "", start);
+        setRouterKey((key) => key + 1);
+      }),
+    [queryClient],
+  );
 
   function resetSignInMutations() {
     setupMutation.reset();
@@ -341,9 +397,9 @@ export default function App() {
         body: JSON.stringify(data),
       }),
     gcTime: 0,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       if (data && typeof data === "object" && "name" in data) {
-        queryClient.setQueryData(["auth-me"], data);
+        await setSessionUser(queryClient, data);
       }
       queryClient.setQueryData<{ required?: boolean }>(["auth-setup"], (prev) => ({
         ...(prev ?? {}),
@@ -363,9 +419,9 @@ export default function App() {
         body: JSON.stringify(data),
       }),
     gcTime: 0,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       if (data && typeof data === "object" && "name" in data) {
-        queryClient.setQueryData(["auth-me"], data);
+        await setSessionUser(queryClient, data);
       }
       resetSignInMutations();
     },
@@ -382,9 +438,9 @@ export default function App() {
         body: JSON.stringify({ username: data.username, password: data.password }),
       }),
     gcTime: 0,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       if (data && typeof data === "object" && "name" in data) {
-        queryClient.setQueryData(["auth-me"], data);
+        await setSessionUser(queryClient, data);
       }
       resetSignInMutations();
     },
@@ -395,13 +451,48 @@ export default function App() {
     },
   });
 
+  const [signOutFailure, setSignOutFailure] = useState({ count: 0, session: 0 });
   const logoutMutation = useMutation({
-    mutationFn: async () => fetchApi("/api/v1/auth/logout", { method: "POST" }),
-    onSuccess: () => {
-      queryClient.setQueryData(["auth-me"], null);
+    mutationFn: async () => {
+      try {
+        await fetchApi("/api/v1/auth/logout", { method: "POST" });
+      } catch (err) {
+        // A 401 means the session is already gone, which is what was asked for.
+        if (!(err instanceof ApiError && err.status === 401)) throw err;
+      }
+    },
+    // Offline, fail at once instead of waiting and signing out later.
+    networkMode: "always",
+    onMutate: () => currentSession(),
+    onSuccess: async (_data, _variables, startedIn) => {
+      if (startedIn !== currentSession()) {
+        // Someone else signed in meanwhile: ask the server who is signed in now.
+        void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+        return;
+      }
+      await setSessionUser(queryClient, null);
       resetSignInMutations();
     },
+    onError: (_error, _variables, startedIn) => {
+      setSignOutFailure((last) => {
+        const session = startedIn ?? -1;
+        if (session !== currentSession()) return last;
+        return { count: last.session === session ? last.count + 1 : 1, session };
+      });
+    },
+    onSettled: (_data, _error, _variables, startedIn) => {
+      if (signingOutRef.current === startedIn) {
+        signingOutRef.current = null;
+      }
+    },
   });
+  const { mutate: sendLogout, isPending: signingOut } = logoutMutation;
+  const signOut = useCallback(() => {
+    const session = currentSession();
+    if (signingOutRef.current === session) return;
+    signingOutRef.current = session;
+    sendLogout();
+  }, [sendLogout]);
 
   let apiStatus: string | null;
   if (isLoading) {
@@ -418,7 +509,7 @@ export default function App() {
 
   const setupData = (setupQuery.data as { required?: boolean } | undefined);
   const setupRequired = setupData?.required === true;
-  const user = meQuery.data as { name: string } | null | undefined;
+  const user = meQuery.data as { id?: number; name: string } | null | undefined;
   const isRetrying = healthQuery.isRefetching || setupQuery.isRefetching || meQuery.isRefetching;
 
   const handleRetry = () => {
@@ -429,25 +520,43 @@ export default function App() {
     }
   };
 
+  // A failure belongs to the session it happened in, never to the next user.
+  const failures =
+    user && signOutFailure.session === currentSession() ? signOutFailure.count : 0;
+  const pending = signingOut && signingOutRef.current === currentSession();
+  const signOutState = useMemo(
+    () => ({ failures, pending, retry: signOut }),
+    [failures, pending, signOut],
+  );
+
   return (
-    <BrowserRouter>
-      <RootRouter
-        phoneApiStatus={apiStatus}
-        healthError={healthError}
-        onRetry={handleRetry}
-        isRetrying={isRetrying}
-        setupData={setupQuery.data}
-        user={user}
-        onLogout={() => logoutMutation.mutate()}
-        setupQuery={setupQuery}
-        meQuery={meQuery}
-        setupRequired={setupRequired}
-        setupMutation={setupMutation}
-        loginMutation={loginMutation}
-        signInServer={resolveSignInServer(setupQuery.data)}
-        serverLoginMutation={serverLoginMutation}
-        role={(user as { role?: string } | null | undefined)?.role ?? null}
-      />
-    </BrowserRouter>
+    <DeleteWarningProvider user={userIdentity(user)}>
+      <BrowserRouter key={routerKey}>
+        <SignOutContext value={signOutState}>
+          <PageUserContext value={user?.id ?? null}>
+            <RootRouter
+              phoneApiStatus={apiStatus}
+              healthError={healthError}
+              onRetry={handleRetry}
+              isRetrying={isRetrying}
+              setupData={setupQuery.data}
+              user={user}
+              onLogout={signOut}
+              onPageChange={() => {
+                if (failures > 0) setSignOutFailure({ count: 0, session: 0 });
+              }}
+              setupQuery={setupQuery}
+              meQuery={meQuery}
+              setupRequired={setupRequired}
+              setupMutation={setupMutation}
+              loginMutation={loginMutation}
+              signInServer={resolveSignInServer(setupQuery.data)}
+              serverLoginMutation={serverLoginMutation}
+              role={(user as { role?: string } | null | undefined)?.role ?? null}
+            />
+          </PageUserContext>
+        </SignOutContext>
+      </BrowserRouter>
+    </DeleteWarningProvider>
   );
 }

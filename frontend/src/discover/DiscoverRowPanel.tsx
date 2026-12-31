@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import type { UIEvent } from "react";
@@ -10,10 +9,8 @@ import {
 } from "./useDiscover";
 import StageCell from "../home/StageCell";
 import type { Stage } from "../home/stage";
+import { RailNav, useRailScroll } from "../components/RailNav";
 import TmdbKeyNeeded, { isTmdbKeyMissing } from "../components/TmdbKeyNeeded";
-
-// Rails rest at the 14 px snap padding, so "at the start" needs slack.
-const RAIL_EDGE_SLACK = 24;
 
 export function DiscoverPoster({
   item,
@@ -85,25 +82,11 @@ export default function DiscoverRowPanel({
     ? mergeDiscoverPages(pages.data?.pages)
     : (single.data?.items ?? []);
   const queryClient = useQueryClient();
-  const railRef = useRef<HTMLDivElement>(null);
-  const [atStart, setAtStart] = useState(true);
-  const [atEnd, setAtEnd] = useState(false);
-
-  function updateEdges() {
-    const el = railRef.current;
-    if (!el) return;
-    setAtStart(el.scrollLeft <= RAIL_EDGE_SLACK);
-    setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - RAIL_EDGE_SLACK);
-  }
-
-  useEffect(() => {
-    if (paged) updateEdges();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.length, paged]);
+  const rail = useRailScroll({ enabled: paged, itemCount: items.length });
 
   function onRailScroll(e: UIEvent<HTMLDivElement>) {
     const el = e.currentTarget;
-    updateEdges();
+    rail.updateEdges();
     const nearEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 300;
     if (
       nearEnd &&
@@ -115,24 +98,15 @@ export default function DiscoverRowPanel({
     }
   }
 
-  function slide(dir: number) {
-    const el = railRef.current;
-    if (!el) return;
-    el.scrollBy({
-      left: dir * Math.max(el.clientWidth - 140, 140),
-      behavior: "smooth",
-    });
-  }
-
   function onForward() {
-    if (atEnd && pages.hasNextPage && !pages.isFetchingNextPage) {
+    if (rail.atEnd && pages.hasNextPage && !pages.isFetchingNextPage) {
       void pages.fetchNextPage();
     } else {
-      slide(1);
+      rail.slide(1);
     }
   }
 
-  const forwardDisabled = atEnd && !pages.hasNextPage;
+  const forwardDisabled = rail.atEnd && !pages.hasNextPage;
 
   if (isPending) {
     return (
@@ -196,33 +170,20 @@ export default function DiscoverRowPanel({
               <span className="discover-row-link-icon" aria-hidden="true">➜</span>
             </Link>
           </h2>
-          <div className="discover-rail-nav">
-            <button
-              type="button"
-              className="discover-rail-arrow"
-              aria-label={`Scroll ${title} back`}
-              disabled={atStart}
-              onClick={() => slide(-1)}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              className="discover-rail-arrow"
-              aria-label={`Scroll ${title} forward`}
-              disabled={forwardDisabled}
-              onClick={onForward}
-            >
-              ›
-            </button>
-          </div>
+          <RailNav
+            label={title}
+            backDisabled={rail.atStart}
+            forwardDisabled={forwardDisabled}
+            onBack={() => rail.slide(-1)}
+            onForward={onForward}
+          />
         </div>
       ) : (
         <h2>{title}</h2>
       )}
       <div
         className={`posters discover-posters${paged ? " discover-rail" : ""}`}
-        ref={railRef}
+        ref={rail.railRef}
         onScroll={paged ? onRailScroll : undefined}
       >
         {items.map((item) => {

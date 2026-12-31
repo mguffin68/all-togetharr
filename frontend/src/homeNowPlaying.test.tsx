@@ -138,17 +138,7 @@ describe("Home Watching panel", () => {
     },
   );
 
-  it.each(["admin", "manager"])(
-    "%s sees a System link inside the Watching panel heading",
-    async (role) => {
-      renderApp("/", homeApi(role));
-      const heading = await watchingHeading();
-      const link = within(heading).getByRole("link", { name: "System" });
-      expect(link.getAttribute("href")).toBe("/system");
-    },
-  );
-
-  it.each(["requester", "viewer"])(
+  it.each(["admin", "manager", "requester", "viewer"])(
     "%s sees no System link inside the Watching panel heading",
     async (role) => {
       renderApp("/", homeApi(role));

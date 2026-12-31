@@ -1,8 +1,8 @@
-import { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchApi, ApiError } from "../api";
 import { type Monitor, MONITOR_OPTIONS } from "../add/monitor";
 import { useRootFolders, useQualityProfiles } from "../sharedQueries";
+import { useSavedForm } from "../useSavedForm";
 
 interface RequestSettings {
   movie_quality_profile_id: number | null;
@@ -20,16 +20,23 @@ interface Draft {
   series_monitor: Monitor;
 }
 
+function savedValues(s: RequestSettings | undefined): Draft {
+  return {
+    movie_quality_profile_id: s?.movie_quality_profile_id ?? null,
+    movie_root_folder_id: s?.movie_root_folder_id ?? null,
+    series_quality_profile_id: s?.series_quality_profile_id ?? null,
+    series_root_folder_id: s?.series_root_folder_id ?? null,
+    series_monitor: s?.series_monitor ?? "all",
+  };
+}
+
+/** A chosen profile or folder that is gone. Without it the list would show "Not set", but Save would send the number. */
+function goneOption(id: number | null, items: { id: number }[]) {
+  return id !== null && !items.some((item) => item.id === id) && <option value={id}>No longer available</option>;
+}
+
 export default function RequestsSection() {
   const qc = useQueryClient();
-  const [statusMsg, setStatusMsg] = useState("");
-  const [draft, setDraft] = useState<Draft>({
-    movie_quality_profile_id: null,
-    movie_root_folder_id: null,
-    series_quality_profile_id: null,
-    series_root_folder_id: null,
-    series_monitor: "all",
-  });
 
   const settingsQuery = useQuery<RequestSettings>({
     queryKey: ["request-settings"],
@@ -39,19 +46,7 @@ export default function RequestsSection() {
   const profilesQuery = useQualityProfiles();
   const foldersQuery = useRootFolders();
 
-  // Sync draft when saved settings change (after save or refetch)
-  useEffect(() => {
-    const s = settingsQuery.data;
-    if (s) {
-      setDraft({
-        movie_quality_profile_id: s.movie_quality_profile_id,
-        movie_root_folder_id: s.movie_root_folder_id,
-        series_quality_profile_id: s.series_quality_profile_id,
-        series_root_folder_id: s.series_root_folder_id,
-        series_monitor: (s.series_monitor as Monitor) ?? "all",
-      });
-    }
-  }, [settingsQuery.data]);
+  const { form, changed, edit, keep, finish } = useSavedForm(savedValues(settingsQuery.data));
 
   const saveMutation = useMutation({
     mutationFn: async (body: Draft) =>
@@ -65,9 +60,10 @@ export default function RequestsSection() {
           series_monitor: body.series_monitor,
         }),
       }) as Promise<RequestSettings>,
-    onSuccess: () => {
+    onSuccess: (answer, sent) => {
+      qc.setQueryData(["request-settings"], answer);
       qc.invalidateQueries({ queryKey: ["request-settings"] });
-      setStatusMsg("Saved.");
+      finish(sent, savedValues(answer));
     },
   });
 
@@ -83,8 +79,8 @@ export default function RequestsSection() {
 
   const saveError = (saveMutation.error as ApiError | null)?.message ?? null;
 
-  // Error states: if any query fails, show error with Retry
-  if (settingsQuery.isError) {
+  // Only when there is nothing to show: a failed reload must not take the form away.
+  if (settingsQuery.isError && !settingsQuery.data) {
     return (
       <section className="panel settings-panel">
         <h2 className="panel-head">Requests</h2>
@@ -100,7 +96,7 @@ export default function RequestsSection() {
     );
   }
 
-  if (profilesQuery.isError) {
+  if (profilesQuery.isError && !profilesQuery.data) {
     return (
       <section className="panel settings-panel">
         <h2 className="panel-head">Requests</h2>
@@ -116,7 +112,7 @@ export default function RequestsSection() {
     );
   }
 
-  if (foldersQuery.isError) {
+  if (foldersQuery.isError && !foldersQuery.data) {
     return (
       <section className="panel settings-panel">
         <h2 className="panel-head">Requests</h2>
@@ -150,8 +146,6 @@ export default function RequestsSection() {
     );
   }
 
-  const handleClearStatus = () => setStatusMsg("");
-
   return (
     <section className="panel settings-panel">
       <h2 className="panel-head">Requests</h2>
@@ -167,17 +161,12 @@ export default function RequestsSection() {
             <select
               id="movie-quality-profile"
               className="settings-field"
-              value={draft.movie_quality_profile_id ?? ""}
-              onChange={(e) => {
-                handleClearStatus();
-                setDraft((d) => ({
-                  ...d,
-                  movie_quality_profile_id: e.target.value ? Number(e.target.value) : null,
-                }));
-              }}
+              value={form.movie_quality_profile_id ?? ""}
+              onChange={(e) => edit({ movie_quality_profile_id: e.target.value ? Number(e.target.value) : null })}
               disabled={saveMutation.isPending}
             >
               <option value="">Not set</option>
+              {goneOption(form.movie_quality_profile_id, profiles)}
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -192,17 +181,12 @@ export default function RequestsSection() {
             <select
               id="movie-root-folder"
               className="settings-field"
-              value={draft.movie_root_folder_id ?? ""}
-              onChange={(e) => {
-                handleClearStatus();
-                setDraft((d) => ({
-                  ...d,
-                  movie_root_folder_id: e.target.value ? Number(e.target.value) : null,
-                }));
-              }}
+              value={form.movie_root_folder_id ?? ""}
+              onChange={(e) => edit({ movie_root_folder_id: e.target.value ? Number(e.target.value) : null })}
               disabled={saveMutation.isPending}
             >
               <option value="">Not set</option>
+              {goneOption(form.movie_root_folder_id, folders)}
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.path}
@@ -221,17 +205,12 @@ export default function RequestsSection() {
             <select
               id="series-quality-profile"
               className="settings-field"
-              value={draft.series_quality_profile_id ?? ""}
-              onChange={(e) => {
-                handleClearStatus();
-                setDraft((d) => ({
-                  ...d,
-                  series_quality_profile_id: e.target.value ? Number(e.target.value) : null,
-                }));
-              }}
+              value={form.series_quality_profile_id ?? ""}
+              onChange={(e) => edit({ series_quality_profile_id: e.target.value ? Number(e.target.value) : null })}
               disabled={saveMutation.isPending}
             >
               <option value="">Not set</option>
+              {goneOption(form.series_quality_profile_id, profiles)}
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -246,17 +225,12 @@ export default function RequestsSection() {
             <select
               id="series-root-folder"
               className="settings-field"
-              value={draft.series_root_folder_id ?? ""}
-              onChange={(e) => {
-                handleClearStatus();
-                setDraft((d) => ({
-                  ...d,
-                  series_root_folder_id: e.target.value ? Number(e.target.value) : null,
-                }));
-              }}
+              value={form.series_root_folder_id ?? ""}
+              onChange={(e) => edit({ series_root_folder_id: e.target.value ? Number(e.target.value) : null })}
               disabled={saveMutation.isPending}
             >
               <option value="">Not set</option>
+              {goneOption(form.series_root_folder_id, folders)}
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.path}
@@ -271,11 +245,8 @@ export default function RequestsSection() {
             <select
               id="series-monitor"
               className="settings-field"
-              value={draft.series_monitor}
-              onChange={(e) => {
-                handleClearStatus();
-                setDraft((d) => ({ ...d, series_monitor: e.target.value as Monitor }));
-              }}
+              value={form.series_monitor}
+              onChange={(e) => edit({ series_monitor: e.target.value as Monitor })}
               disabled={saveMutation.isPending}
             >
               {MONITOR_OPTIONS.map((opt) => (
@@ -299,13 +270,16 @@ export default function RequestsSection() {
 
         <button
           className="btn btn--primary mt-2"
-          onClick={() => saveMutation.mutate(draft)}
+          onClick={() => {
+            keep();
+            saveMutation.mutate(form);
+          }}
           disabled={saveMutation.isPending}
         >
           Save
         </button>
 
-        <p className="mute mt-2" role="status" aria-live="polite">{statusMsg}</p>
+        <p className="mute mt-2" role="status" aria-live="polite">{saveMutation.isSuccess && !changed ? "Saved." : ""}</p>
       </div>
     </section>
   );

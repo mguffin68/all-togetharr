@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, useRef, Fragment } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { fetchApi, ApiError } from "../api";
+import { currentSession } from "../session";
+import { useSavedForm } from "../useSavedForm";
 import IndexerCatalogue from "../indexers/IndexerCatalogue";
 import IndexerDefinitionForm from "../indexers/IndexerDefinitionForm";
 import IndexerEditDialog from "../indexers/IndexerEditDialog";
@@ -137,10 +139,6 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
 
   /* ── FlareSolverr setting ── */
 
-  const [fsUrl, setFsUrl] = useState("");
-  const [fsSaved, setFsSaved] = useState(false);
-  const [fsCleared, setFsCleared] = useState(false);
-
   const fsQuery = useQuery<FlaresolverrSetting>({
     queryKey: ["setting", "indexers.flaresolverr_url"],
     queryFn: () =>
@@ -148,46 +146,40 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
     enabled: !compact,
   });
 
-  useEffect(() => {
-    if (fsQuery.data) {
-      setFsUrl(fsQuery.data.value ?? "");
-    }
-  }, [fsQuery.data]);
-
-  const fsTrimmed = fsUrl.trim();
+  const fs = useSavedForm({ url: fsQuery.data?.value ?? "" });
+  const fsTrimmed = fs.form.url.trim();
   const fsUrlOk = fsTrimmed.startsWith("http://") || fsTrimmed.startsWith("https://");
 
+  // One mutation for Save and Clear (null), so that only one of them runs and only the last one reports.
   const fsSaveMutation = useMutation({
-    mutationFn: () =>
-      fetchApi("/api/v1/settings/indexers.flaresolverr_url", {
-        method: "PUT",
-        body: JSON.stringify({ value: fsTrimmed }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["setting", "indexers.flaresolverr_url"] });
-      setFsSaved(true);
-      setFsCleared(false);
+    mutationFn: ({ value }: { value: string | null; sent: { url: string } }) =>
+      fetchApi(
+        "/api/v1/settings/indexers.flaresolverr_url",
+        value === null ? { method: "DELETE" } : { method: "PUT", body: JSON.stringify({ value }) },
+      ) as Promise<FlaresolverrSetting | null>,
+    onSuccess: (answer, { sent }) => {
+      const key = ["setting", "indexers.flaresolverr_url"];
+      // Clear has no answer: nothing is saved any more.
+      queryClient.setQueryData<FlaresolverrSetting>(key, (old) => answer ?? (old && { ...old, value: null, is_set: false }));
+      queryClient.invalidateQueries({ queryKey: key });
+      fs.finish(sent, { url: answer?.value ?? "" });
     },
   });
-
-  const fsClearMutation = useMutation({
-    mutationFn: () =>
-      fetchApi("/api/v1/settings/indexers.flaresolverr_url", { method: "DELETE" }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["setting", "indexers.flaresolverr_url"] });
-      setFsUrl("");
-      setFsSaved(false);
-      setFsCleared(true);
-    },
-  });
+  const fsSave = (value: string | null) => {
+    fs.keep();
+    fsSaveMutation.mutate({ value, sent: fs.form });
+  };
 
   const fsTestMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (url: string) =>
       fetchApi("/api/v1/indexers/flaresolverr/test", {
         method: "POST",
-        body: JSON.stringify({ url: fsTrimmed }),
+        body: JSON.stringify({ url }),
       }) as Promise<{ ok: boolean; version: string | null; detail: string | null }>,
   });
+
+  // A result is only shown next to the address it is about.
+  const fsTestStatus = fsTestMutation.variables === fsTrimmed ? fsTestMutation.status : "idle";
 
   /* ── mutations ── */
 
@@ -309,6 +301,7 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
   };
 
   const runBulk = async (action: "enable" | "disable" | "delete") => {
+    const startedIn = currentSession();
     const ids = [...selected];
     setBulkPending(action);
     setBulkError(null);
@@ -322,6 +315,7 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
             }),
       ),
     );
+    if (startedIn !== currentSession()) return;
     setBulkPending(null);
     const succeeded: number[] = [];
     const failedNames: string[] = [];
@@ -854,7 +848,7 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
         </p>
         {fsQuery.isPending ? (
           <span className="skeleton" />
-        ) : fsQuery.isError ? (
+        ) : !fsQuery.data ? (
           <p className="panel-error" role="alert">Couldn&apos;t load the FlareSolverr setting.</p>
         ) : (
           <>
@@ -863,7 +857,7 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
               noValidate
               onSubmit={(e) => {
                 e.preventDefault();
-                fsSaveMutation.mutate();
+                fsSave(fsTrimmed);
               }}
             >
               <div className="form-row">
@@ -873,13 +867,8 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
                   type="url"
                   autoComplete="off"
                   placeholder="http://host:8191"
-                  value={fsUrl}
-                  onChange={(e) => {
-                    setFsUrl(e.target.value);
-                    fsTestMutation.reset();
-                    setFsSaved(false);
-                    setFsCleared(false);
-                  }}
+                  value={fs.form.url}
+                  onChange={(e) => fs.edit({ url: e.target.value })}
                 />
                 {fsTrimmed !== "" && !fsUrlOk && (
                   <p className="panel-error" id="flaresolverr-url-error" role="alert">
@@ -891,7 +880,7 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
                 <button
                   type="submit"
                   className="btn btn--primary"
-                  disabled={fsTrimmed === "" || !fsUrlOk}
+                  disabled={fsTrimmed === "" || !fsUrlOk || fsSaveMutation.isPending}
                 >
                   Save
                 </button>
@@ -899,33 +888,33 @@ export default function IndexersSection({ compact = false }: { compact?: boolean
                   type="button"
                   className="btn btn--ghost"
                   disabled={fsTrimmed === "" || !fsUrlOk}
-                  onClick={() => fsTestMutation.mutate()}
+                  onClick={() => fsTestMutation.mutate(fsTrimmed)}
                 >
                   Test
                 </button>
-                {fsQuery.data?.is_set && (
-                  <button type="button" className="btn btn--ghost" onClick={() => fsClearMutation.mutate()}>
+                {fsQuery.data.is_set && (
+                  <button type="button" className="btn btn--ghost" disabled={fsSaveMutation.isPending} onClick={() => fsSave(null)}>
                     Clear
                   </button>
                 )}
               </div>
             </form>
-            {fsSaved && (
-              <p className="help-text" role="status">Saved.</p>
+            {fsSaveMutation.isSuccess && !fs.changed && (
+              <p className="help-text" role="status">{fsSaveMutation.variables.value === null ? "Cleared." : "Saved."}</p>
             )}
-            {fsCleared && (
-              <p className="help-text" role="status">Cleared.</p>
+            {fsSaveMutation.isError && (
+              <p className="panel-error" role="alert">{fsSaveMutation.error.message}</p>
             )}
-            {fsTestMutation.isPending && (
+            {fsTestStatus === "pending" && (
               <p className="help-text">Testing…</p>
             )}
-            {fsTestMutation.status === "success" && fsTestMutation.data.ok && (
+            {fsTestStatus === "success" && fsTestMutation.data?.ok && (
               <span className="tag tag--ok">FlareSolverr {fsTestMutation.data.version ?? "OK"}</span>
             )}
-            {fsTestMutation.status === "success" && !fsTestMutation.data.ok && (
-              <p className="panel-error" role="alert">{fsTestMutation.data.detail}</p>
+            {fsTestStatus === "success" && !fsTestMutation.data?.ok && (
+              <p className="panel-error" role="alert">{fsTestMutation.data?.detail}</p>
             )}
-            {fsTestMutation.status === "error" && (
+            {fsTestStatus === "error" && (
               <p className="panel-error" role="alert">{(fsTestMutation.error as ApiError | null)?.message}</p>
             )}
           </>

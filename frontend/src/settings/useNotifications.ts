@@ -53,6 +53,8 @@ export interface SettingsResponse {
   app_url?: string;
 }
 
+export type SettingsForm = Required<SettingsResponse>;
+
 // ── Query keys ─────────────────────────────────────────────────────
 
 export const CHANNELS_KEY = ["notifications", "channels"] as const;
@@ -82,17 +84,18 @@ export function useSettings() {
 
 // ── Save settings mutation ─────────────────────────────────────────
 
-export function useSaveSettings(onSuccess?: () => void) {
+export function useSaveSettings(onSaved: (answer: SettingsResponse, sent: SettingsForm) => void) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { ntfy_base_url: string; app_url?: string }) =>
+    mutationFn: async (body: SettingsForm) =>
       fetchApi("/api/v1/notifications/settings", {
         method: "PUT",
         body: JSON.stringify(body),
       }) as Promise<SettingsResponse>,
-    onSuccess: () => {
+    onSuccess: (answer, sent) => {
+      qc.setQueryData(SETTINGS_KEY, answer);
       qc.invalidateQueries({ queryKey: SETTINGS_KEY });
-      onSuccess?.();
+      onSaved(answer, sent);
     },
   });
 }

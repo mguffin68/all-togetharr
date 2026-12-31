@@ -146,7 +146,7 @@ describe("Import lists table", () => {
     );
     expect((errorCell as HTMLTableCellElement).style.whiteSpace).toBe("");
     // The cell itself is red plain text: a span would be an atomic
-    // inline-flex box (index.css) and break the td's ellipsis (Gitea #112).
+    // inline-flex box (index.css) and break the td's ellipsis (#112).
     expect((errorCell as HTMLTableCellElement).className).toContain(
       "text-danger",
     );

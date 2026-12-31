@@ -1,6 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchApi, ApiError } from "../api";
+import { fetchApi, fetchMe, ApiError } from "../api";
+import { usePageUser } from "../session";
+import { useSavedForm } from "../useSavedForm";
 
 interface LinkableServer {
   kind: string;
@@ -51,6 +53,7 @@ function AccountLinkPanel({
   linked: boolean;
 }) {
   const qc = useQueryClient();
+  const pageUser = usePageUser();
   const { kind, name, active } = server;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -63,11 +66,11 @@ function AccountLinkPanel({
   };
 
   const linkMutation = useMutation({
-    mutationFn: async (vars: { username: string; password: string; reconnect: boolean }) =>
+    mutationFn: async (vars: { username: string; password: string; reconnect: boolean; pageUser: number | null }) =>
       fetchApi(`/api/v1/auth/me/${kind}-link`, {
         method: "POST",
         body: JSON.stringify({ username: vars.username, password: vars.password }),
-      }),
+      }, vars.pageUser),
     onSuccess: (_data, vars) => {
       setUsername("");
       setPassword("");
@@ -77,14 +80,18 @@ function AccountLinkPanel({
     },
     onError: (err) => {
       setStatus("");
-      setPassword("");
+      // 412: nothing was sent, so it can be tried again as it is.
+      if (!(err instanceof ApiError && err.status === 412)) setPassword("");
       setError(errorMessage(err) || "Couldn't link the account.");
     },
+    // The mutation cache would keep the password.
+    gcTime: 0,
+    onSettled: () => { linkMutation.reset(); },
   });
 
   const unlinkMutation = useMutation({
-    mutationFn: async () =>
-      fetchApi(`/api/v1/auth/me/${kind}-link`, { method: "DELETE" }),
+    mutationFn: async (pageUser: number | null) =>
+      fetchApi(`/api/v1/auth/me/${kind}-link`, { method: "DELETE" }, pageUser),
     onSuccess: () => {
       setUsername("");
       setPassword("");
@@ -112,13 +119,14 @@ function AccountLinkPanel({
       username: username.trim(),
       password,
       reconnect: showReconnect,
+      pageUser,
     });
   };
 
   const unlink = () => {
     setStatus("");
     setError("");
-    unlinkMutation.mutate();
+    unlinkMutation.mutate(pageUser);
   };
 
   const hintId = `${kind}-name-hint`;
@@ -276,54 +284,58 @@ export default function AccountPage({ role }: { role?: string | null }) {
 
   const meQuery = useQuery<Me | null>({
     queryKey: ["auth-me"],
-    queryFn: () => fetchApi("/api/v1/auth/me") as Promise<Me>,
+    queryFn: () => fetchMe() as Promise<Me | null>,
     refetchOnMount: "always",
   });
 
   const me = meQuery.data ?? null;
 
-  const [topic, setTopic] = useState(me?.ntfy_topic ?? "");
-  useEffect(() => {
-    setTopic(me?.ntfy_topic ?? "");
-  }, [me?.ntfy_topic]);
-
-  const [topicStatus, setTopicStatus] = useState("");
+  const { form, changed, edit, keep, finish } = useSavedForm({ topic: me?.ntfy_topic ?? "" });
   const [topicError, setTopicError] = useState("");
+  const [topicSaved, setTopicSaved] = useState(false);
 
   const topicMutation = useMutation({
-    mutationFn: async (value: string | null) =>
+    mutationFn: async ({ value, user_id }: { value: string | null; user_id: number; sent: typeof form }) =>
       fetchApi("/api/v1/auth/me/ntfy-topic", {
         method: "PATCH",
-        body: JSON.stringify({ ntfy_topic: value }),
-      }),
-    onSuccess: (_data, value) => {
-      setTopic(value ?? "");
-      setTopicError("");
-      setTopicStatus("Saved.");
+        body: JSON.stringify({ ntfy_topic: value, user_id }),
+      }) as Promise<Me>,
+    onSuccess: ({ ntfy_topic }, { sent }) => {
+      // Only the topic: the answer does not have everything the rest of the page needs.
+      qc.setQueryData<Me | null>(["auth-me"], (old) => old && { ...old, ntfy_topic });
       qc.invalidateQueries({ queryKey: ["auth-me"] });
+      finish(sent, { topic: ntfy_topic ?? "" });
+      setTopicSaved(true);
     },
     onError: (err) => {
-      setTopicStatus("");
       setTopicError(errorMessage(err) || "Couldn't save the topic.");
+      // The server refused it because someone else is signed in: show their page.
+      if (err instanceof ApiError && err.status === 409) qc.invalidateQueries({ queryKey: ["auth-me"] });
     },
+    // The mutation cache would keep the topic.
+    gcTime: 0,
+    onSettled: () => { topicMutation.reset(); },
   });
 
+  const sendTopic = (value: string | null) => {
+    if (me) topicMutation.mutate({ value, user_id: me.id, sent: form });
+  };
+
   const saveTopic = () => {
-    const value = topic.trim();
+    keep();
+    const value = form.topic.trim();
     if (!NTFY_TOPIC_PATTERN.test(value)) {
-      setTopicStatus("");
       setTopicError(NTFY_TOPIC_HINT);
       return;
     }
-    setTopicStatus("");
     setTopicError("");
-    topicMutation.mutate(value);
+    sendTopic(value);
   };
 
   const clearTopic = () => {
-    setTopicStatus("");
+    keep();
     setTopicError("");
-    topicMutation.mutate(null);
+    sendTopic(null);
   };
 
   const [currentPassword, setCurrentPassword] = useState("");
@@ -349,6 +361,9 @@ export default function AccountPage({ role }: { role?: string | null }) {
       setPasswordStatus("");
       setPasswordError(errorMessage(err) || "Couldn't change the password.");
     },
+    // The mutation cache would keep the passwords.
+    gcTime: 0,
+    onSettled: () => { passwordMutation.reset(); },
   });
 
   const changePassword = () => {
@@ -434,12 +449,11 @@ export default function AccountPage({ role }: { role?: string | null }) {
                 id="ntfy-topic"
                 className="settings-field"
                 type="text"
-                value={topic}
+                value={form.topic}
                 placeholder="my-topic"
                 onChange={(e) => {
-                  setTopicStatus("");
                   setTopicError("");
-                  setTopic(e.target.value);
+                  edit({ topic: e.target.value });
                 }}
                 disabled={topicMutation.isPending}
               />
@@ -463,7 +477,7 @@ export default function AccountPage({ role }: { role?: string | null }) {
               </button>
             </div>
             <p className="mute" role="status" aria-live="polite">
-              {topicStatus}
+              {topicSaved && !changed ? "Saved." : ""}
             </p>
           </div>
         </div>

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { within } from "@testing-library/react";
 
@@ -713,8 +713,8 @@ describe("DownloadClientSection — Embedded no token", () => {
 
 /* ── 13: Switching to Built-in engine clears username ── */
 
-describe("DownloadClientSection — username cleared on switch", () => {
-  it("clears Username when switching to Built-in engine and back", async () => {
+describe("DownloadClientSection — username kept on switch", () => {
+  it("hides Username for the Built-in engine and shows it again on switching back", async () => {
     const api = fakeApiWithSeeding({
       "GET /api/v1/download-client": () => json({ detail: "Not found" }, 404),
       "GET /api/v1/remote-path-mappings": () => json([]),
@@ -742,7 +742,7 @@ describe("DownloadClientSection — username cleared on switch", () => {
 
     await userEvent.selectOptions(typeSelect, "qbittorrent");
     const usernameAgain = within(panel).getByLabelText("Username") as HTMLInputElement;
-    expect(usernameAgain.value).toBe("");
+    expect(usernameAgain.value).toBe("admin");
   });
 });
 
@@ -840,7 +840,7 @@ describe("DownloadClientSection — container engine token", () => {
     };
 
     // The token-offered field shows the container button too.
-    const useContainer = within(panel()).getByRole("button", {
+    const useContainer = await within(panel()).findByRole("button", {
       name: "Use the container's token",
     });
     expect(useContainer.parentElement).toBe(form);
@@ -1084,7 +1084,7 @@ describe("DownloadClientSection — container engine token", () => {
     });
 
     await waitForForm();
-    await userEvent.click(within(panel()).getByRole("button", { name: "Use the container's token" }));
+    await userEvent.click(await within(panel()).findByRole("button", { name: "Use the container's token" }));
     await screen.findByText("The container's token will be saved with Save.");
     await userEvent.click(within(panel()).getByRole("button", { name: "Undo" }));
 
@@ -1173,7 +1173,7 @@ describe("DownloadClientSection — container engine token", () => {
     expect(putBody).toBeNull();
   });
 
-  it("resets the container-token choice when the type changes", async () => {
+  it("keeps the container-token choice when the type changes and back", async () => {
     renderWith({
       "GET /api/v1/download-client": () => json(savedEmbedded),
       "GET /api/v1/remote-path-mappings": () => json([]),
@@ -1181,19 +1181,18 @@ describe("DownloadClientSection — container engine token", () => {
     });
 
     await waitForForm();
-    await userEvent.click(within(panel()).getByRole("button", { name: "Use the container's token" }));
+    await userEvent.click(await within(panel()).findByRole("button", { name: "Use the container's token" }));
     await screen.findByText("The container's token will be saved with Save.");
 
     const typeSelect = within(panel()).getByRole("combobox", { name: "Type" });
     await userEvent.selectOptions(typeSelect, "qbittorrent");
     await userEvent.selectOptions(typeSelect, "embedded");
 
-    await within(panel()).findByRole("button", { name: "Use the container's token" });
-    expect(screen.queryByText("The container's token will be saved with Save.")).toBeNull();
-    expect(within(panel()).getByLabelText("Engine token")).toBeTruthy();
+    screen.getByText("The container's token will be saved with Save.");
+    expect(within(panel()).queryByLabelText("Engine token")).toBeNull();
   });
 
-  it("resets manual entry back to the container-token found state when the type changes", async () => {
+  it("keeps manual entry when the type changes and back", async () => {
     renderWith({
       "GET /api/v1/download-client": () => json({ detail: "Not found" }, 404),
       "GET /api/v1/remote-path-mappings": () => json([]),
@@ -1208,8 +1207,8 @@ describe("DownloadClientSection — container engine token", () => {
     await userEvent.selectOptions(typeSelect, "qbittorrent");
     await userEvent.selectOptions(typeSelect, "embedded");
 
-    await screen.findByText(FOUND);
-    expect(within(panel()).queryByLabelText("Engine token")).toBeNull();
+    within(panel()).getByLabelText("Engine token");
+    expect(screen.queryByText(FOUND)).toBeNull();
   });
 });
 
@@ -1406,4 +1405,723 @@ describe("DownloadClientSection — compact", () => {
       expect(api.calls.some((c) => c.path === "/api/v1/seeding-rules")).toBe(true);
     });
   });
+});
+
+/* ── What the user typed (#149) ── */
+
+describe("DownloadClientSection — typed values (#149)", () => {
+  const first: DownloadClient = {
+    id: 1, kind: "qbittorrent", base_url: "http://first", username: "ann", has_password: true, category: "films", enabled: true,
+  };
+  const second: DownloadClient = { ...first, base_url: "http://second", username: "bob", category: "shows", enabled: false };
+
+  afterEach(() => focusManager.setFocused(undefined));
+
+  type Gate = "get" | "put" | "token" | "test";
+
+  /** A server that saves what it gets. `hold` makes the next answer wait. */
+  async function open(saved: DownloadClient | null = first, containerToken = false) {
+    const now = { saved, containerToken, reachable: true, putError: null as string | null };
+    const gates: Partial<Record<Gate, Promise<void>>> = {};
+    const pass = async (which: Gate) => {
+      const gate = gates[which];
+      delete gates[which];
+      if (gate) await gate;
+    };
+    const puts: Record<string, unknown>[] = [];
+    /** Every save that arrives, also one that is refused or still waits for its answer. */
+    const received: Record<string, unknown>[] = [];
+    fakeApiWithSeeding({
+      "GET /api/v1/download-client": async () => {
+        // What the server knew when it was asked, also if the answer is slow.
+        const answer = now.saved;
+        await pass("get");
+        if (!now.reachable) throw new TypeError("Failed to fetch");
+        return answer ? json(answer) : json({ detail: "Not found" }, 404);
+      },
+      "GET /api/v1/remote-path-mappings": () => json([]),
+      "GET /api/v1/download-client/engine-token": async () => {
+        await pass("token");
+        return json({ available: now.containerToken });
+      },
+      "GET /api/v1/engine-settings": () => json({ detail: "Not here" }, 503),
+      "POST /api/v1/download-client/test": async () => {
+        await pass("test");
+        return json({ ok: true, version: "v1" });
+      },
+      "DELETE /api/v1/download-client": () => {
+        now.saved = null;
+        return noContent();
+      },
+      "PUT /api/v1/download-client": async (req: FakeRequest) => {
+        received.push(req.body as Record<string, unknown>);
+        await pass("put");
+        if (now.putError) return json({ detail: now.putError }, 422);
+        const { password, use_container_token, ...values } = req.body as Record<string, unknown>;
+        puts.push(req.body as Record<string, unknown>);
+        // The real server drops the last slash too.
+        now.saved = { ...first, ...values, base_url: String(values.base_url).replace(/\/+$/, "") } as DownloadClient;
+        return json(now.saved);
+      },
+    });
+    const queries = makeClient();
+    render(
+      <QueryClientProvider client={queries}>
+        <DownloadClientSection />
+      </QueryClientProvider>,
+    );
+    await waitForForm();
+    await settle();
+    const hold = (which: Gate) => {
+      let release = () => {};
+      gates[which] = new Promise((resolve) => (release = resolve));
+      return async () => {
+        release();
+        await settle();
+      };
+    };
+    return { now, puts, received, queries, hold };
+  }
+
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  const panel = () => within(screen.getByRole("region", { name: "Download client" }));
+  const field = (name: string) => panel().getByLabelText<HTMLInputElement>(name);
+  const save = async () => {
+    await userEvent.click(panel().getByRole("button", { name: "Save" }));
+    await settle();
+  };
+  async function retype(name: string, text: string) {
+    await userEvent.clear(field(name));
+    await userEvent.type(field(name), text);
+  }
+  async function returnToTab() {
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await settle();
+  }
+  const shown = () => ({
+    kind: field("Type").value,
+    base_url: field("Base URL").value,
+    username: field("Username").value,
+    password: field("Password").value,
+    category: field("Category").value,
+    enabled: field("Enabled").checked,
+  });
+  const values = ({ kind, base_url, username, category, enabled }: DownloadClient) => ({
+    kind, base_url, username, password: "", category, enabled,
+  });
+
+  it("shows the newest saved values while nobody has changed the form", async () => {
+    const { now } = await open();
+    expect(shown()).toEqual(values(first));
+    await userEvent.click(field("Base URL"));
+    now.saved = second;
+    await returnToTab();
+    expect(shown()).toEqual(values(second));
+  });
+
+  it.each([
+    ["Base URL", "base_url", "http://typed"],
+    ["Username", "username", "typed"],
+    ["Password", "password", "typed"],
+    ["Category", "category", "typed"],
+  ])("keeps a typed %s, and the rest as it was, when other values load", async (name, key, text) => {
+    const { now, queries } = await open();
+    await retype(name, text);
+    now.saved = second;
+    await returnToTab();
+    expect(shown()).toEqual({ ...values(first), [key]: text });
+
+    now.saved = { ...second, category: "third" };
+    await act(() => queries.invalidateQueries());
+    expect(shown()).toEqual({ ...values(first), [key]: text });
+  });
+
+  it("keeps a changed checkbox and a changed type", async () => {
+    const { now } = await open();
+    await userEvent.click(field("Enabled"));
+    now.saved = { ...second, enabled: true };
+    await returnToTab();
+    expect(shown()).toEqual({ ...values(first), enabled: false });
+
+    await userEvent.selectOptions(field("Type"), "embedded");
+    now.saved = first;
+    await returnToTab();
+    expect(field("Type").value).toBe("embedded");
+  });
+
+  it("saves what is on the screen, then shows what was saved and follows the server again", async () => {
+    const { now, puts } = await open();
+    await retype("Base URL", "http://typed/");
+    await userEvent.type(field("Password"), "secret");
+    now.saved = second;
+    await returnToTab();
+    await save();
+    expect(puts).toEqual([{ kind: "qbittorrent", base_url: "http://typed/", username: "ann", category: "films", enabled: true, password: "secret" }]);
+    expect(shown()).toEqual({ ...values(first), base_url: "http://typed" });
+
+    now.saved = second;
+    await returnToTab();
+    expect(shown()).toEqual(values(second));
+  });
+
+  it("shows what was saved, also when the values cannot be loaded again", async () => {
+    const { now } = await open();
+    await retype("Category", "typed");
+    now.reachable = false;
+    await save();
+    expect(shown()).toEqual({ ...values(first), category: "typed" });
+  });
+
+  it("does not go back to an older answer that comes after the save", async () => {
+    const { hold } = await open();
+    await retype("Category", "typed");
+    const releaseOld = hold("get");
+    await returnToTab();
+    await save();
+    await releaseOld();
+    expect(shown()).toEqual({ ...values(first), category: "typed" });
+  });
+
+  it("keeps everything after a save that fails", async () => {
+    const { now, puts } = await open();
+    await retype("Category", "typed");
+    await userEvent.type(field("Password"), "secret");
+    now.putError = "Not accepted.";
+    await save();
+    panel().getByText("Not accepted.");
+    now.saved = second;
+    await returnToTab();
+    expect(shown()).toEqual({ ...values(first), category: "typed", password: "secret" });
+
+    now.putError = null;
+    await save();
+    expect(puts).toHaveLength(1);
+    expect(shown()).toEqual({ ...values(first), category: "typed" });
+  });
+
+  it("keeps what is typed while the save is running, but not the saved password", async () => {
+    const { hold, puts } = await open();
+    await retype("Category", "typed");
+    await userEvent.type(field("Password"), "secret");
+    const release = hold("put");
+    await userEvent.click(panel().getByRole("button", { name: "Save" }));
+    await userEvent.type(field("Category"), " more");
+    await release();
+    expect(puts[0]).toMatchObject({ category: "typed", password: "secret" });
+    expect(shown()).toEqual({ ...values(first), category: "typed more" });
+    await returnToTab();
+    expect(field("Category").value).toBe("typed more");
+  });
+
+  it.each([
+    // The server drops the last slash when it saves.
+    ["a changed form", "http://first", "http://other/", "http://other"],
+    ["an untouched form", "http://stored/", null, "http://stored"],
+  ])("shows the other fields as the server saved them after typing during the save of %s", async (_label, stored, typed, saved) => {
+    const { now, hold } = await open();
+    now.saved = { ...first, base_url: stored };
+    await returnToTab();
+    expect(field("Base URL").value).toBe(stored);
+    if (typed) await retype("Base URL", typed);
+    const release = hold("put");
+    await userEvent.click(panel().getByRole("button", { name: "Save" }));
+    await userEvent.type(field("Category"), " more");
+    await release();
+    expect(shown()).toEqual({ ...values(first), base_url: saved, category: "films more" });
+  });
+
+  it("counts as untouched again when what was typed during the save is taken back", async () => {
+    const { now, hold } = await open();
+    const release = hold("put");
+    await userEvent.click(panel().getByRole("button", { name: "Save" }));
+    await userEvent.type(field("Category"), "x{Backspace}");
+    await release();
+    now.saved = second;
+    await returnToTab();
+    expect(shown()).toEqual(values(second));
+  });
+
+  it("keeps a new password that is typed while the save is running", async () => {
+    const { hold } = await open();
+    await userEvent.type(field("Password"), "secret");
+    const release = hold("put");
+    await userEvent.click(panel().getByRole("button", { name: "Save" }));
+    await userEvent.type(field("Password"), "2");
+    await release();
+    expect(field("Password").value).toBe("secret2");
+  });
+
+  it("starts empty again when the client was removed elsewhere, but keeps what is typed", async () => {
+    const { now } = await open();
+    now.saved = null;
+    await returnToTab();
+    panel().getByText("No download client yet.");
+    expect(field("Type").value).toBe("embedded");
+
+    now.saved = first;
+    await returnToTab();
+    await retype("Category", "typed");
+    now.saved = null;
+    await returnToTab();
+    expect(shown()).toEqual({ ...values(first), category: "typed" });
+  });
+
+  it("asks for the password again when the saved type changed meanwhile", async () => {
+    const { now, puts } = await open();
+    await retype("Category", "typed");
+    now.saved = { ...second, kind: "embedded", username: "" };
+    await returnToTab();
+    await save();
+    panel().getByText("Password is required.");
+    expect(puts).toEqual([]);
+  });
+
+  it("does not keep a typed password in the browser's storage or among the loaded values", async () => {
+    const { queries } = await open();
+    const kept = () => {
+      const loaded = queries.getQueryCache().getAll().map((query) => query.state.data);
+      return JSON.stringify([loaded, { ...localStorage }, { ...sessionStorage }]);
+    };
+    await userEvent.type(field("Password"), "secret");
+    expect(kept()).not.toContain("secret");
+    await save();
+    expect(kept()).not.toContain("secret");
+  });
+
+  const engine: DownloadClient = { ...first, kind: "embedded", base_url: "http://engine:8081", username: "" };
+  const change = (type: "embedded" | "qbittorrent") => userEvent.selectOptions(field("Type"), type);
+  const press = (name: string) => userEvent.click(panel().getByRole("button", { name }));
+  const CHOSEN = "The container's token will be saved with Save.";
+
+  it("never sends the qBittorrent password as the engine token", async () => {
+    const { puts } = await open();
+    await userEvent.type(field("Password"), "secret");
+    await change("embedded");
+    expect(field("Engine token").value).toBe("");
+    await save();
+    panel().getByText("Engine token is required.");
+    expect(puts).toEqual([]);
+
+    await userEvent.type(field("Engine token"), "token");
+    await save();
+    expect(puts).toEqual([{ kind: "embedded", base_url: "http://engine:8081", username: "", category: "films", enabled: true, password: "token" }]);
+    // The password that was not needed is forgotten with the save.
+    await change("qbittorrent");
+    expect(field("Password").value).toBe("");
+  });
+
+  it("never sends the engine token as the qBittorrent password", async () => {
+    const { puts } = await open(engine);
+    await userEvent.type(field("Engine token"), "token");
+    await change("qbittorrent");
+    expect(field("Password").value).toBe("");
+    await retype("Base URL", "http://typed");
+    await retype("Username", "ann");
+    await save();
+    panel().getByText("Password is required.");
+    expect(puts).toEqual([]);
+
+    await userEvent.type(field("Password"), "secret");
+    await save();
+    expect(puts).toEqual([{ kind: "qbittorrent", base_url: "http://typed", username: "ann", category: "films", enabled: true, password: "secret" }]);
+  });
+
+  it("sends no typed secret with the container's token", async () => {
+    const { puts } = await open(first, true);
+    await userEvent.type(field("Password"), "secret");
+    await change("embedded");
+    await press("Enter it by hand");
+    await userEvent.type(field("Engine token"), "token");
+    await press("Use the container's token");
+    await save();
+    expect(puts).toEqual([{ kind: "embedded", base_url: "http://engine:8081", username: "", category: "films", enabled: true, use_container_token: true }]);
+  });
+
+  it("keeps everything typed for a type while the other one is chosen", async () => {
+    const { puts } = await open();
+    await retype("Base URL", "http://typed");
+    await retype("Username", "bob");
+    await userEvent.type(field("Password"), "secret");
+    await change("embedded");
+    expect(field("Base URL").value).toBe("http://engine:8081");
+    await userEvent.type(field("Engine token"), "token");
+    await change("qbittorrent");
+    expect(shown()).toEqual({ ...values(first), base_url: "http://typed", username: "bob", password: "secret" });
+    await change("embedded");
+    expect(field("Engine token").value).toBe("token");
+    await change("qbittorrent");
+    await save();
+    expect(puts).toEqual([{ kind: "qbittorrent", base_url: "http://typed", username: "bob", category: "films", enabled: true, password: "secret" }]);
+  });
+
+  it("returns to the saved address of an engine that runs elsewhere", async () => {
+    const { puts } = await open({ ...engine, base_url: "http://elsewhere:9000" }, true);
+    await change("qbittorrent");
+    expect(field("Base URL").value).toBe("");
+    await change("embedded");
+    expect(field("Base URL").value).toBe("http://elsewhere:9000");
+    await save();
+    expect(puts).toEqual([{ kind: "embedded", base_url: "http://elsewhere:9000", username: "", category: "films", enabled: true }]);
+  });
+
+  it("keeps the typed password when the address is corrected", async () => {
+    const { puts } = await open();
+    await userEvent.type(field("Password"), "secret");
+    await retype("Base URL", "http://corrected");
+    expect(field("Password").value).toBe("secret");
+    await save();
+    expect(puts[0]).toMatchObject({ base_url: "http://corrected", password: "secret" });
+  });
+
+  it("keeps a type and a token that are chosen while the save is running", async () => {
+    const { hold, puts } = await open(first, true);
+    await retype("Base URL", "http://typed/");
+    await userEvent.type(field("Password"), "secret");
+    const release = hold("put");
+    await press("Save");
+    await change("embedded");
+    await press("Enter it by hand");
+    await userEvent.type(field("Engine token"), "token");
+    await release();
+    expect(field("Type").value).toBe("embedded");
+    expect(field("Engine token").value).toBe("token");
+    await change("qbittorrent");
+    expect(shown()).toEqual({ ...values(first), base_url: "http://typed" });
+
+    await change("embedded");
+    await save();
+    expect(puts[1]).toEqual({ kind: "embedded", base_url: "http://engine:8081", username: "", category: "films", enabled: true, password: "token" });
+  });
+
+  it.each([
+    ["a saved engine", engine],
+    ["a new engine", null],
+  ])("keeps the choice for the container's token that is made while the save of %s is running", async (_label, saved) => {
+    const { hold, puts } = await open(saved, true);
+    if (!saved) await press("Enter it by hand");
+    await userEvent.type(field("Engine token"), "token");
+    const release = hold("put");
+    await press("Save");
+    await press("Use the container's token");
+    await release();
+    panel().getByText(CHOSEN);
+    await save();
+    expect(puts[0]).toMatchObject({ password: "token" });
+    expect(puts[1]).toMatchObject({ use_container_token: true });
+    expect(puts[1]).not.toHaveProperty("password");
+    // Saved now, so the choice is over.
+    expect(panel().queryByText(CHOSEN)).toBeNull();
+    expect(field("Engine token").value).toBe("");
+  });
+
+  it("does not replace a token that is being typed when the container's token is found", async () => {
+    const { hold, puts } = await open(first, true);
+    const release = hold("token");
+    await change("embedded");
+    await userEvent.type(field("Engine token"), "tok");
+    await release();
+    await userEvent.type(field("Engine token"), "en");
+    await save();
+    expect(puts[0]).toMatchObject({ kind: "embedded", password: "token" });
+    expect(puts[0]).not.toHaveProperty("use_container_token");
+  });
+
+  it("does not keep the password after a save, whether it worked or not", async () => {
+    const { now, queries } = await open();
+    const kept = () => JSON.stringify(queries.getMutationCache().getAll().map((mutation) => mutation.state));
+    await userEvent.type(field("Password"), "secret");
+    now.putError = "Not accepted.";
+    await save();
+    panel().getByText("Not accepted.");
+    expect(field("Password").value).toBe("secret");
+    expect(kept()).not.toContain("secret");
+
+    now.putError = null;
+    await save();
+    expect(panel().queryByText("Not accepted.")).toBeNull();
+    expect(field("Password").value).toBe("");
+    expect(kept()).not.toContain("secret");
+  });
+
+  it("takes the message about a missing or refused secret away with the type", async () => {
+    const { now } = await open();
+    await change("embedded");
+    await save();
+    panel().getByText("Engine token is required.");
+    await change("qbittorrent");
+    expect(panel().queryByText("Engine token is required.")).toBeNull();
+    now.putError = "Not accepted.";
+    await save();
+    panel().getByText("Not accepted.");
+    await change("embedded");
+    expect(panel().queryByText("Not accepted.")).toBeNull();
+  });
+
+  it.each([
+    ["saved", async () => save()],
+    ["removed", async () => { await press("Remove"); await press("Confirm"); await settle(); }],
+  ])("does not show the result of a test from before the client was %s", async (_label, act) => {
+    const { hold } = await open();
+    const release = hold("test");
+    await press("Test");
+    await act();
+    await release();
+    expect(panel().queryByText(/Connected/)).toBeNull();
+  });
+
+  it("keeps the engine's address with the token that was typed for it", async () => {
+    const elsewhere = { ...engine, base_url: "http://elsewhere:9000" };
+    const { now, puts } = await open(elsewhere);
+    await userEvent.type(field("Engine token"), "token");
+    now.saved = { ...engine, base_url: "http://moved:9000" };
+    await returnToTab();
+    expect(field("Base URL").value).toBe("http://elsewhere:9000");
+    await save();
+    expect(puts).toEqual([{ kind: "embedded", base_url: "http://elsewhere:9000", username: "", category: "films", enabled: true, password: "token" }]);
+  });
+
+  it("keeps the engine's address with a token that is typed while qBittorrent is being saved", async () => {
+    const { hold } = await open({ ...engine, base_url: "http://elsewhere:9000" });
+    await change("qbittorrent");
+    await retype("Base URL", "http://typed");
+    await retype("Username", "ann");
+    await userEvent.type(field("Password"), "secret");
+    const release = hold("put");
+    await press("Save");
+    await change("embedded");
+    await userEvent.type(field("Engine token"), "token");
+    await release();
+    expect([field("Base URL").value, field("Engine token").value]).toEqual(["http://elsewhere:9000", "token"]);
+  });
+
+  it.each([
+    ["address", { base_url: "http://second" }],
+    ["user name", { username: "bob" }],
+  ])("asks for the password when the saved %s is no longer the one the user saw", async (_label, other) => {
+    const { now, puts } = await open();
+    await retype("Category", "typed");
+    expect(field("Password").placeholder).toBe("Saved — leave blank to keep");
+    now.saved = { ...first, ...other };
+    await returnToTab();
+    expect(field("Password").placeholder).toBe("Enter password");
+    await save();
+    panel().getByText("Password is required.");
+    expect(puts).toEqual([]);
+  });
+
+  it("keeps an untouched form after a Save that fails its own check", async () => {
+    const { now, received } = await open(null);
+    await press("Save");
+    panel().getByText("Engine token is required.");
+    now.saved = first;
+    await returnToTab();
+    expect([field("Type").value, field("Base URL").value]).toEqual(["embedded", "http://engine:8081"]);
+    expect(received).toEqual([]);
+  });
+
+  it("does not take over values that load while the save is running", async () => {
+    const { now, hold } = await open();
+    const release = hold("put");
+    await press("Save");
+    now.saved = second;
+    await returnToTab();
+    expect(shown()).toEqual(values(first));
+    await userEvent.type(field("Category"), " more");
+    await release();
+    expect(shown()).toEqual({ ...values(first), category: "films more" });
+  });
+
+  it("names the client that was tested, also when another one is saved elsewhere", async () => {
+    const { now } = await open();
+    await press("Test");
+    await panel().findByText("Connected — qBittorrent v1");
+    now.saved = engine;
+    await returnToTab();
+    panel().getByText("Connected — qBittorrent v1");
+  });
+
+  /** What the form holds, for each type. */
+  type Seen = {
+    kind: string; category: string; enabled: boolean;
+    qbittorrent: { base_url: string; username: string; password: string };
+    embedded: { base_url: string; token: string; container: boolean };
+  };
+  const fresh = (client: DownloadClient | null): Seen => ({
+    kind: client?.kind ?? "embedded",
+    category: client?.category ?? "all-togetharr",
+    enabled: client?.enabled ?? true,
+    qbittorrent: client?.kind === "qbittorrent"
+      ? { base_url: client.base_url, username: client.username, password: "" }
+      : { base_url: "", username: "", password: "" },
+    embedded: client?.kind === "embedded"
+      ? { base_url: client.base_url, token: "", container: false }
+      : { base_url: "http://engine:8081", token: "", container: true },
+  });
+  const login = (client: DownloadClient | null) => client && [client.kind, client.base_url, client.username].join(" ");
+
+  // Walks through random orders of everything that can happen to the form. `form` changes only by what
+  // the user does and by what a save brings, so the screen must not change by anything else.
+  it.each(Array.from({ length: 40 }, (_, i) => i + 1))("shows what the user left and sends what it shows, order %i", async (seed) => {
+    let state = seed * 7919;
+    const pick = <T,>(from: readonly T[]): T => {
+      state = (state * 48271) % 2147483647;
+      return from[state % from.length];
+    };
+    const elsewhere = [
+      first, { ...second, enabled: true }, engine, { ...engine, base_url: "http://elsewhere:9000" }, { ...engine, base_url: "http://moved:9000" }, null,
+    ];
+    const { now, received, hold } = await open(pick(elsewhere), pick([true, false]));
+    let form = fresh(now.saved);
+    let seen = now.saved;
+    let touched = false;
+    let pending: { sent: Seen; release: () => Promise<void> } | null = null;
+    const steps: string[] = [];
+    /** What was on the screen at each save that passed the form's own check. */
+    const saves: unknown[] = [];
+    const set = (id: string, value: string) => {
+      touched = true;
+      fireEvent.change(document.getElementById(id)!, { target: { value } });
+    };
+    const click = (element: HTMLElement) => {
+      touched = true;
+      fireEvent.click(element);
+    };
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    const reload = async () => {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      await settle();
+    };
+    const button = (name: string) => panel().queryByRole<HTMLButtonElement>("button", { name });
+
+    /** What Save must send for what is on the screen. */
+    const read = () => {
+      const kind = field("Type").value;
+      const token = document.getElementById("dc-password") as HTMLInputElement | null;
+      return {
+        kind, base_url: field("Base URL").value,
+        username: kind === "embedded" ? "" : field("Username").value,
+        category: field("Category").value, enabled: field("Enabled").checked,
+        ...(token === null ? { use_container_token: true } : token.value ? { password: token.value } : {}),
+      };
+    };
+    const expected = () => {
+      const own = form[form.kind as "qbittorrent" | "embedded"];
+      const container = "token" in own && own.container && own.base_url === "http://engine:8081" && now.containerToken;
+      const secret = "token" in own ? own.token : own.password;
+      return {
+        kind: form.kind, base_url: own.base_url, username: "username" in own ? own.username : "",
+        category: form.category, enabled: form.enabled,
+        ...(container ? { use_container_token: true } : secret ? { password: secret } : {}),
+      };
+    };
+    /** After a save: what was changed since then stays, the rest is what the server saved. */
+    const finish = (sent: Seen) => {
+      const kept = structuredClone(form);
+      const saved = fresh(now.saved);
+      touched = JSON.stringify(kept) !== JSON.stringify(sent);
+      seen = now.saved;
+      form = saved;
+      if (!touched) return;
+      for (const key of ["kind", "category", "enabled"] as const) {
+        if (kept[key] !== sent[key]) Object.assign(form, { [key]: kept[key] });
+      }
+      for (const type of ["qbittorrent", "embedded"] as const) {
+        for (const [key, value] of Object.entries(kept[type])) {
+          const before = sent[type][key as keyof Seen[typeof type]];
+          if (type !== sent.kind || value !== before) Object.assign(form[type], { [key]: value });
+        }
+      }
+    };
+
+    const actions: Record<string, () => Promise<void> | void> = {
+      type: async () => {
+        form.kind = form.kind === "embedded" ? "qbittorrent" : "embedded";
+        set("dc-type", form.kind);
+        await settle();
+      },
+      address: () => {
+        if (form.kind === "embedded") return;
+        form.qbittorrent.base_url = `http://typed-${steps.length}${pick(["", "/"])}`;
+        set("dc-base-url", form.qbittorrent.base_url);
+      },
+      username: () => {
+        if (form.kind === "embedded") return;
+        form.qbittorrent.username = `user-${steps.length}`;
+        set("dc-username", form.qbittorrent.username);
+      },
+      secret: () => {
+        if (!document.getElementById("dc-password")) return;
+        // Says what it is for, so that a wrong one shows.
+        const secret = `${form.kind} ${form.kind === "embedded" ? form.embedded.base_url : ""} ${steps.length}`;
+        if (form.kind === "embedded") Object.assign(form.embedded, { token: secret, container: false });
+        else form.qbittorrent.password = secret;
+        set("dc-password", secret);
+      },
+      container: () => {
+        const use = button("Use the container's token");
+        const other = button("Enter it by hand") ?? button("Undo");
+        if (!use && !other) return;
+        form.embedded.container = use !== null;
+        click((use ?? other)!);
+      },
+      category: () => { form.category = `category-${steps.length}`; set("dc-category", form.category); },
+      enabled: () => { form.enabled = !form.enabled; click(field("Enabled")); },
+      reload,
+      elsewhere: async () => {
+        now.saved = pick(elsewhere);
+        now.containerToken = pick([true, false]);
+        await reload();
+      },
+      remove: async () => {
+        if (!now.saved) return;
+        if (!button("Confirm")) fireEvent.click(button("Remove")!);
+        fireEvent.click(button("Confirm")!);
+        await settle();
+      },
+      save: async () => {
+        if (pending) {
+          await pending.release();
+          finish(pending.sent);
+          pending = null;
+          return;
+        }
+        const how = pick(["works", "fails", "waits"]);
+        now.putError = how === "fails" ? "Not accepted." : null;
+        const release = how === "waits" ? hold("put") : null;
+        const [screenBefore, savedBefore] = [read(), login(now.saved)];
+        const sent = structuredClone(form);
+        click(button("Save")!);
+        await settle();
+        if (panel().queryByText(/is required\.$|must start with/)) {
+          // The form's own check failed: nothing is sent, and the form is the user's all the same.
+          await release?.();
+          return;
+        }
+        saves.push(screenBefore);
+        // The server keeps its secret only for the client the user saw.
+        if (!("password" in screenBefore) && !("use_container_token" in screenBefore)) expect(savedBefore).toBe(login(seen));
+        if (how === "works") finish(sent);
+        if (release) pending = { sent, release };
+      },
+    };
+    // Nothing is saved and there is no container's token: an untouched form has no secret to send.
+    actions.saveWithoutSecret = async () => {
+      if (touched || pending) return;
+      Object.assign(now, { saved: null, containerToken: false });
+      await reload();
+      [form, seen] = [fresh(null), null];
+      click(button("Save")!);
+      panel().getByText("Engine token is required.");
+    };
+    for (let step = 0; step < 14; step++) {
+      const name = pick([...Object.keys(actions), "save", "type", "secret"]);
+      steps.push(name);
+      await actions[name]();
+      if (!touched) { form = fresh(now.saved); seen = now.saved; }
+      expect(read(), steps.join(", ")).toEqual(expected());
+      expect(received, steps.join(", ")).toEqual(saves);
+    }
+  }, 20_000);
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, fetchApi } from "../api";
+import { currentSession } from "../session";
 
 type PlaybackInfo = {
   playable: boolean;
@@ -32,11 +33,13 @@ export default function PlayerDialog({
   const videoRef = useRef<HTMLVideoElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const infoRef = useRef<PlaybackInfo | null>(null);
+  const sessionRef = useRef(currentSession());
   const lastReported = useRef(0);
   const started = useRef(false);
   const stopped = useRef(false);
 
   function report(event: string, seconds: number, isPaused = false) {
+    if (sessionRef.current !== currentSession()) return;
     if (!infoRef.current?.can_report) return;
     const body: Record<string, unknown> = {
       position_seconds: Math.max(0, Math.floor(seconds)),

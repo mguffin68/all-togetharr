@@ -536,10 +536,18 @@ describe("IndexerCatalogue", () => {
     });
 
     // Watch every committed render so a backwards "Showing x–y" never slips out.
+    // Nor may an old total or an empty table show once the catalogue has shrunk.
     let sawBackwards = false;
+    const wrongAfterShrink: string[] = [];
     const observer = new MutationObserver(() => {
       const match = document.body.textContent?.match(/Showing (\d+)–(\d+) of (\d+)/);
-      if (match && Number(match[1]) > Number(match[2])) sawBackwards = true;
+      if (!match) return;
+      if (Number(match[1]) > Number(match[2])) sawBackwards = true;
+      const rows = document.querySelectorAll("table.settings-table tbody tr").length;
+      const shownRows = Number(match[2]) - Number(match[1]) + 1;
+      if (shrunk && (match[3] !== "60" || rows !== shownRows)) {
+        wrongAfterShrink.push(`${match[0]}, ${rows} rows`);
+      }
     });
 
     const user = userEvent.setup();
@@ -565,6 +573,23 @@ describe("IndexerCatalogue", () => {
 
     observer.disconnect();
     expect(sawBackwards).toBe(false);
+    expect(wrongAfterShrink).toEqual([]);
+  });
+
+  it("shows only the error when a later page fails to load", async () => {
+    const answer = paged(200);
+    fakeApi({
+      "GET /api/v1/indexer-definitions": (req: FakeRequest) =>
+        req.search.get("page") === "2" ? json({ detail: "Boom" }, 500) : answer(req),
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderCatalogue();
+    await screen.findByText("Showing 1–50 of 200");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Boom");
+    expect(container.querySelectorAll(".skeleton")).toHaveLength(0);
   });
 
   /* ── 13. Table header + wrapping name column ── */

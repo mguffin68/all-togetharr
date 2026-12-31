@@ -1,4 +1,4 @@
-"""Task 170a: Jellyfin poster ids and the primary image (Gitea #116)."""
+"""Task 170a: Jellyfin poster ids and the primary image (#116)."""
 
 import httpx
 import pytest

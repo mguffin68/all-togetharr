@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect, Fragment } from "react";
+import { useState, Fragment } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchApi, ApiError } from "../api";
 import SeedingSection from "./SeedingSection";
@@ -22,8 +22,35 @@ export interface RemotePathMapping {
 
 export const ENGINE_BASE_URL = "http://engine:8081";
 
-function defaultForm(kind: string = "embedded") {
-  return { kind, base_url: kind === "embedded" ? ENGINE_BASE_URL : "", username: "", password: "", category: "all-togetharr", enabled: true };
+/**
+ * Everything the form shows and sends, so nothing changes under the user. Each type has its own
+ * address and secret: changing the type changes nothing else, and no secret goes to the wrong program.
+ */
+function defaultForm() {
+  return {
+    kind: "embedded", category: "all-togetharr", enabled: true,
+    base_url: "", username: "", password: "",
+    engine_url: ENGINE_BASE_URL, engine_token: "",
+    /** Take the container's token, if there is one, instead of engine_token. */
+    container_token: true,
+    /** The saved client the user saw. An empty secret field means: keep the secret of this one. */
+    seen: null as DownloadClient | null,
+  };
+}
+
+type ClientForm = ReturnType<typeof defaultForm>;
+
+/** What a saved client says about the form. It says nothing about the other type. */
+function savedValues(client: DownloadClient): Partial<ClientForm> {
+  const { kind, category, enabled, base_url, username } = client;
+  const own = kind === "embedded"
+    ? { engine_url: base_url, engine_token: "", container_token: false }
+    : { base_url, username, password: "" };
+  return { kind, category, enabled, seen: client, ...own };
+}
+
+function savedForm(client: DownloadClient | null | undefined): ClientForm {
+  return { ...defaultForm(), ...(client && savedValues(client)) };
 }
 
 interface TestResult {
@@ -70,18 +97,12 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
   const qc = useQueryClient();
   const [confirmMappingId, setConfirmMappingId] = useState<number | null>(null);
   const [confirmClient, setConfirmClient] = useState(false);
-  const [form, setForm] = useState(() => defaultForm());
+  // What the user changed and has not saved. Until then the form shows the saved values.
+  const [draft, setDraft] = useState<ClientForm | null>(null);
   const [mappingForm, setMappingForm] = useState<{ remote: string; local: string }>({ remote: "", local: "" });
   const [clientError, setClientError] = useState<string | null>(null);
   const [mappingError, setMappingError] = useState<string | null>(null);
   const [testing, setTesting] = useState<{ ok: boolean; version?: string | null; message?: string } | null>(null);
-  const [manualTokenEntry, setManualTokenEntry] = useState(false);
-  const [useContainerToken, setUseContainerToken] = useState(false);
-  const [typeTouched, setTypeTouched] = useState(false);
-
-  // Mappings are a form-level subsection (like Username): they follow the
-  // unsaved Type select, unlike Engine settings/Seeding which follow the saved client.
-  const showMappings = form.kind === "qbittorrent";
 
   const {
     data: client, isPending: l1, isError: e1, refetch: r1,
@@ -92,6 +113,18 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
       catch (err) { if (err instanceof ApiError && err.status === 404) return null; throw err; }
     },
   });
+
+  const form = draft ?? savedForm(client);
+  const edit = (change: Partial<ClientForm>) =>
+    setDraft((d) => ({ ...(d ?? savedForm(client)), ...change }));
+
+  const embedded = form.kind === "embedded";
+  const baseUrl = embedded ? form.engine_url : form.base_url;
+  const secret = embedded ? form.engine_token : form.password;
+
+  // Mappings are a form-level subsection (like Username): they follow the
+  // unsaved Type select, unlike Engine settings/Seeding which follow the saved client.
+  const showMappings = form.kind === "qbittorrent";
 
   const { data: mappings, isPending: l2, isError: e2, refetch: r2 } = useQuery<RemotePathMapping[]>({
     queryKey: ["remote-path-mappings"],
@@ -104,46 +137,55 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
   const engineTokenQuery = useQuery<EngineTokenStatus>({
     queryKey: ["download-client", "engine-token"],
     queryFn: () => fetchApi("/api/v1/download-client/engine-token") as Promise<EngineTokenStatus>,
-    enabled:
-      !l1 && !e1 && form.kind === "embedded" &&
-      (client == null || client.kind === "embedded" || typeTouched),
+    enabled: client !== undefined && embedded,
   });
 
   const tokenOffered =
-    form.kind === "embedded" &&
-    form.base_url === ENGINE_BASE_URL &&
-    engineTokenQuery.data?.available === true;
-  const savedEmbedded = client?.kind === "embedded";
-  const usingContainerToken =
-    tokenOffered && (savedEmbedded ? useContainerToken : !manualTokenEntry);
-  const showFoundToken = tokenOffered && !savedEmbedded && !manualTokenEntry;
-  const showContainerChosen = tokenOffered && savedEmbedded && useContainerToken;
-  const showTokenField = !showFoundToken && !showContainerChosen;
-  const hasSavedSecret =
-    client != null && client.kind === form.kind && client.has_password;
+    embedded && form.engine_url === ENGINE_BASE_URL && engineTokenQuery.data?.available === true;
+  const usingContainerToken = tokenOffered && form.container_token;
+  const seenEngine = form.seen?.kind === "embedded";
+  // The secret can only be kept while the saved client is still the one the user saw.
+  const keepsSecret =
+    client?.kind === form.kind &&
+    (["kind", "base_url", "username"] as const).every((key) => client[key] === form.seen?.[key]);
 
   const saveMut = useMutation({
-    mutationFn: (b: SaveClientBody) =>
-      fetchApi("/api/v1/download-client", { method: "PUT", body: JSON.stringify(b) }),
-    onSuccess: () => {
+    mutationFn: ({ body }: { body: SaveClientBody; sent: ClientForm }) =>
+      fetchApi("/api/v1/download-client", { method: "PUT", body: JSON.stringify(body) }) as Promise<DownloadClient | null>,
+    onSuccess: (saved, { sent }) => {
+      // Show the answer at once: the form must not go back to the old values until they load again.
+      if (typeof saved?.base_url === "string") qc.setQueryData(["download-client"], saved);
       qc.invalidateQueries({ queryKey: ["download-client"] });
-      setForm((f) => ({ ...f, password: "" }));
-      setManualTokenEntry(false);
-      setUseContainerToken(false);
+      // Keep only what was changed while the save was running; the rest is now as the server saved it.
+      // What it does not say, about the other type, stays as the user saw it.
+      setDraft((d) => {
+        const changed = Object.entries(d ?? sent).filter(([key, value]) => value !== sent[key as keyof ClientForm]);
+        return changed.length > 0 ? { ...(d ?? sent), ...(saved && savedValues(saved)), ...Object.fromEntries(changed) } : null;
+      });
       setClientError(null);
-      setTesting(null);
+      forgetTest();
     },
+    onError: (e) => setClientError(e.message),
+    // The mutation cache would keep the password.
+    gcTime: 0,
+    onSettled: () => { saveMut.reset(); },
   });
 
   const testMut = useMutation({
     mutationFn: () => fetchApi("/api/v1/download-client/test", { method: "POST" }) as Promise<TestResult>,
   });
 
+  /** A test that is still running was about the client as it was before. */
+  const forgetTest = () => {
+    testMut.reset();
+    setTesting(null);
+  };
+
   const removeMut = useMutation({
     mutationFn: () => fetchApi("/api/v1/download-client", { method: "DELETE" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["download-client"] });
-      setTesting(null);
+      forgetTest();
     },
   });
 
@@ -162,34 +204,26 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
     onSuccess: () => qc.invalidateQueries({ queryKey: ["remote-path-mappings"] }),
   });
 
-  useEffect(() => {
-    if (client) {
-      setForm({ ...defaultForm(client.kind), base_url: client.base_url, username: client.username, category: client.category, enabled: client.enabled });
-    }
-  }, [client]);
-
   const saveClient = (e: React.FormEvent) => {
     e.preventDefault();
     const f = form;
+    // From here on this is the user's form, also if other values load.
+    setDraft(form);
     setClientError(null);
-    if (!f.base_url.startsWith("http://") && !f.base_url.startsWith("https://")) {
+    if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
       setClientError("Base URL must start with http:// or https://"); return;
     }
     if (f.kind === "qbittorrent" && !f.username.trim()) { setClientError("Username is required."); return; }
-    const typeChanged = client != null && f.kind !== client.kind;
-    const embeddedUrlChanged =
-      client?.kind === "embedded" && f.kind === "embedded" && f.base_url !== client.base_url;
-    const needsSecret = client === null || typeChanged || embeddedUrlChanged;
-    if (needsSecret && !usingContainerToken && !f.password) {
+    if (!keepsSecret && !usingContainerToken && !secret) {
       setClientError(f.kind === "embedded" ? "Engine token is required." : "Password is required.");
       return;
     }
     const body: SaveClientBody = {
-      kind: f.kind, base_url: f.base_url, username: f.kind === "embedded" ? "" : f.username, category: f.category, enabled: f.enabled,
+      kind: f.kind, base_url: baseUrl, username: f.kind === "embedded" ? "" : f.username, category: f.category, enabled: f.enabled,
     };
     if (usingContainerToken) body.use_container_token = true;
-    else if (f.password) body.password = f.password;
-    saveMut.mutate(body);
+    else if (secret) body.password = secret;
+    saveMut.mutate({ body, sent: form });
   };
 
   const handleTest = () => {
@@ -198,7 +232,7 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
     testMut.mutate(undefined, {
       onSuccess: (r) => {
         if (r.ok) {
-          setTesting({ ok: true, version: r.version });
+          setTesting({ ok: true, version: `${client?.kind === "qbittorrent" ? "qBittorrent " : ""}${r.version ?? ""}` });
           return;
         }
         const sentence = failureSentence(r.error_kind, client?.kind);
@@ -236,49 +270,38 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
               <form onSubmit={saveClient} className="form-row">
                 <label htmlFor="dc-type">Type</label>
                 <select id="dc-type" className="settings-field" value={form.kind} onChange={(e) => {
-                  setTypeTouched(true);
-                  setManualTokenEntry(false);
-                  setUseContainerToken(false);
-                  setForm((f) => ({ ...f, kind: e.target.value, username: e.target.value === "embedded" ? "" : f.username, base_url: e.target.value === "embedded" ? ENGINE_BASE_URL : client?.kind === "qbittorrent" ? client.base_url : "" }));
+                  setClientError(null);
+                  edit({ kind: e.target.value });
                 }}>
                   <option value="embedded">Built-in engine</option>
                   <option value="qbittorrent">qBittorrent</option>
                 </select>
                 <label htmlFor="dc-base-url">Base URL</label>
-                <input id="dc-base-url" className="settings-field" placeholder={form.kind === "embedded" ? ENGINE_BASE_URL : "http://localhost:8080"} value={form.base_url} readOnly={form.kind === "embedded"} onChange={(e) => setForm((f) => ({ ...f, base_url: e.target.value }))} />
+                <input id="dc-base-url" className="settings-field" placeholder={form.kind === "embedded" ? ENGINE_BASE_URL : "http://localhost:8080"} value={baseUrl} readOnly={form.kind === "embedded"} onChange={(e) => edit({ base_url: e.target.value })} />
                 {form.kind === "qbittorrent" && (
                   <>
                     <label htmlFor="dc-username">Username</label>
-                    <input id="dc-username" className="settings-field" placeholder="admin" value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} />
+                    <input id="dc-username" className="settings-field" placeholder="admin" value={form.username} onChange={(e) => edit({ username: e.target.value })} />
                   </>
                 )}
                 {form.kind === "embedded" && (
                   <p className="help-text">The engine container's address on your Docker network.</p>
                 )}
-                {showFoundToken ? (
+                {usingContainerToken ? (
                   <div className="form-field">
                     <span className="form-label">Engine token</span>
-                    <p className="help-text">Found. The app already has it, so there is nothing to copy.</p>
-                    <button type="button" className="btn btn--ghost" onClick={() => setManualTokenEntry(true)}>Enter it by hand</button>
-                  </div>
-                ) : showContainerChosen ? (
-                  <div className="form-field">
-                    <span className="form-label">Engine token</span>
-                    <p className="help-text">The container&apos;s token will be saved with Save.</p>
-                    <button type="button" className="btn btn--ghost" onClick={() => setUseContainerToken(false)}>Undo</button>
+                    <p className="help-text">{seenEngine ? "The container's token will be saved with Save." : "Found. The app already has it, so there is nothing to copy."}</p>
+                    <button type="button" className="btn btn--ghost" onClick={() => edit({ container_token: false })}>{seenEngine ? "Undo" : "Enter it by hand"}</button>
                   </div>
                 ) : (
                   <>
                     <label htmlFor="dc-password">{form.kind === "embedded" ? "Engine token" : "Password"}</label>
-                    <input id="dc-password" type="password" className="settings-field" placeholder={hasSavedSecret ? "Saved — leave blank to keep" : form.kind === "embedded" ? "Enter engine token" : "Enter password"} value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} />
+                    <input id="dc-password" type="password" className="settings-field" placeholder={keepsSecret && client.has_password ? "Saved — leave blank to keep" : form.kind === "embedded" ? "Enter engine token" : "Enter password"} value={secret} onChange={(e) => edit(embedded ? { engine_token: e.target.value, container_token: false } : { password: e.target.value })} />
                     {form.kind === "embedded" && tokenOffered && (
                       <button
                         type="button"
                         className="btn btn--ghost"
-                        onClick={() => {
-                          if (savedEmbedded) setUseContainerToken(true);
-                          else setManualTokenEntry(false);
-                        }}
+                        onClick={() => edit({ container_token: true })}
                       >
                         Use the container&apos;s token
                       </button>
@@ -289,15 +312,12 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
                   </>
                 )}
                 <label htmlFor="dc-category">Category</label>
-                <input id="dc-category" className="settings-field" placeholder="all-togetharr" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
+                <input id="dc-category" className="settings-field" placeholder="all-togetharr" value={form.category} onChange={(e) => edit({ category: e.target.value })} />
                 <div className="form-row form-row--check">
-                  <input id="dc-enabled" type="checkbox" checked={form.enabled} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} />
+                  <input id="dc-enabled" type="checkbox" checked={form.enabled} onChange={(e) => edit({ enabled: e.target.checked })} />
                   <label htmlFor="dc-enabled">Enabled</label>
                 </div>
                 {clientError && <p className="panel-error mt-1">{clientError}</p>}
-                {saveMut.status === "error" && (
-                  <p className="panel-error mt-1">{(saveMut.error as ApiError).message}</p>
-                )}
                 <div className="form-actions" style={{ flexWrap: "wrap" }}>
                   <button type="submit" className="btn btn--primary" disabled={saveMut.isPending}>Save</button>
                   {client && (
@@ -317,7 +337,7 @@ export default function DownloadClientSection({ compact = false }: { compact?: b
               </form>
               {testing && (
                 testing.ok
-                  ? <p className="panel-off">Connected — {client?.kind === "qbittorrent" ? "qBittorrent " : ""}{testing.version}</p>
+                  ? <p className="panel-off">Connected — {testing.version}</p>
                   : <p className="panel-error">Failed: {testing.message}</p>
               )}
             </>

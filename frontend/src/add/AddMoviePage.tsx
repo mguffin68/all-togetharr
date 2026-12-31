@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, Link } from "react-router";
 import { fetchApi, ApiError } from "../api";
+import { usePageUser } from "../session";
 import { AVAILABILITY_OPTIONS, type MinimumAvailability } from "../titles/availability";
 import { type Monitor, MONITOR_OPTIONS } from "./monitor";
 import { useRootFolders, useQualityProfiles } from "../sharedQueries";
@@ -48,6 +49,7 @@ export default function AddMoviePage({ role, titleType = "movie" }: { role?: str
   const [openPicker, setOpenPicker] = useState<number | null>(null);
   const [pickerValues, setPickerValues] = useState<PickerValues>({});
   const isRequester = role === "requester";
+  const pageUser = usePageUser();
   const [requestMessages, setRequestMessages] = useState<Record<number, string>>({});
   const [requestErrors, setRequestErrors] = useState<Record<number, string>>({});
   const [pendingRequestId, setPendingRequestId] = useState<number | null>(null);
@@ -93,9 +95,9 @@ export default function AddMoviePage({ role, titleType = "movie" }: { role?: str
     },
   });
 
-  const requestMutation = useMutation<RequestResponse, Error, { tmdb_id: number; type: "movie" | "series" }>({
-    mutationFn: (body) =>
-      fetchApi("/api/v1/requests", { method: "POST", body: JSON.stringify(body) }) as Promise<RequestResponse>,
+  const requestMutation = useMutation<RequestResponse, Error, { tmdb_id: number; type: "movie" | "series"; pageUser: number | null }>({
+    mutationFn: ({ pageUser, ...body }) =>
+      fetchApi("/api/v1/requests", { method: "POST", body: JSON.stringify(body) }, pageUser) as Promise<RequestResponse>,
     onMutate: (vars) => {
       setPendingRequestId(vars.tmdb_id);
       setRequestErrors((prev) => ({ ...prev, [vars.tmdb_id]: "" }));
@@ -489,7 +491,7 @@ export default function AddMoviePage({ role, titleType = "movie" }: { role?: str
                       <button
                         type="button"
                         className="btn mt-2"
-                        onClick={() => requestMutation.mutate({ tmdb_id: r.tmdb_id, type: titleType })}
+                        onClick={() => requestMutation.mutate({ tmdb_id: r.tmdb_id, type: titleType, pageUser })}
                         disabled={pendingRequestId === r.tmdb_id}
                       >
                         {pendingRequestId === r.tmdb_id ? "Requesting…" : "Request"}

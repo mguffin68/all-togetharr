@@ -152,7 +152,7 @@ export default function ImportListsSection() {
                       ? relativeTime(list.last_synced_at)
                       : "Never"}
                   </td>
-                  {/* One line; the full error is in the title (Gitea #112). */}
+                  {/* One line; the full error is in the title (#112). */}
                   <td
                     className={
                       list.last_error

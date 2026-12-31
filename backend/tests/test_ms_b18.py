@@ -198,6 +198,12 @@ class FakeSiloClient:
             return self.factory.resume_by_token[self.token]
         return self.factory.resume_result
 
+    def next_up_items(self, user_id, limit=16):
+        return []
+
+    def recent_played_series_dates(self, user_id, limit=24):
+        return {}
+
     def primary_image(self, item_id, max_height=330):
         self.factory.image_calls.append(
             (self.config.kind, self.config.base_url, self.token, item_id)
@@ -253,6 +259,12 @@ class FakeJellyfinClient:
         if self.factory.resume_error is not None:
             raise self.factory.resume_error
         return self.factory.resume_result
+
+    def next_up_items(self, user_id, limit=16):
+        return []
+
+    def recent_played_series_dates(self, user_id, limit=24):
+        return {}
 
     def primary_image(self, item_id, max_height=330):
         self.factory.image_calls.append((self.base_url, self.api_key, item_id))

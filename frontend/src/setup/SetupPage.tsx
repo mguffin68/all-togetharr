@@ -132,7 +132,6 @@ function SetupStepPage({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pendingNavRef = useRef<string | null>(null);
   const savingRef = useRef(false);
-  const signedOutRef = useRef(false);
 
   const saveState = useSetupState();
 
@@ -161,7 +160,6 @@ function SetupStepPage({
   const rail = railItems(stepsQuery.steps, currentId);
 
   const signOut = () => {
-    signedOutRef.current = true;
     pendingNavRef.current = null;
     onLogout?.();
   };
@@ -175,7 +173,7 @@ function SetupStepPage({
         savingRef.current = false;
         const path = pendingNavRef.current;
         pendingNavRef.current = null;
-        if (signedOutRef.current || !path) return;
+        if (!path) return;
         if (data?.state !== "checklist" && data?.state !== "done") return;
         if (onLeaveSetup) onLeaveSetup(path);
         else navigate(path);

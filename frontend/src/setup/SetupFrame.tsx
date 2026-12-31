@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ThemePicker } from "../shell/ThemePicker";
+import CheckFailedNotice from "../auth/CheckFailedNotice";
+import SignOutNotice from "../auth/SignOutNotice";
 
 export interface SetupRailItem {
   label: string;
@@ -95,6 +97,8 @@ export default function SetupFrame({ title, steps, current, actions, children }:
           </div>
         </header>
         <main className="shell-content">
+          <CheckFailedNotice />
+          <SignOutNotice />
           <div className="shell-outlet">{children}</div>
         </main>
       </div>

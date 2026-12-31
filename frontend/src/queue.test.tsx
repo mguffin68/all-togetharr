@@ -517,6 +517,31 @@ describe("queue page", () => {
     expect(document.activeElement).toBe(overflow);
   });
 
+  it("keyboard: ⋯ keeps focus and stays shut while its action is running", async () => {
+    let answer!: (response: Response) => void;
+    const api = makeApi({
+      downloads: () => json({ items: [queueItem(1, { state: "paused" })] }),
+      actions1: () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+
+    renderPage(<QueuePage />);
+
+    const overflow = await screen.findByRole("button", { name: "More actions for Dune" });
+    overflow.focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Recheck" }));
+
+    await waitFor(() => expect(overflow.getAttribute("aria-disabled")).toBe("true"));
+    expect(document.activeElement).toBe(overflow);
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+
+    await act(async () => answer(noContent()));
+    await waitFor(() => expect(overflow.getAttribute("aria-disabled")).toBeNull());
+    expect(document.activeElement).toBe(overflow);
+  });
+
   it("keyboard: Esc closes menu and returns focus to ⋯", async () => {
     makeApi({
       downloads: () => json({ items: [queueItem(1, { state: "paused" })] }),

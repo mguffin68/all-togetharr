@@ -16,6 +16,11 @@ ROLE_RANKS = {
     Role.ADMIN: 3,
 }
 
+# Whose page a change was made on. Another tab may have signed in someone else since then.
+# It can only refuse a request; who is signed in still comes from the session alone.
+PAGE_USER_HEADER = "X-Page-User"
+OTHER_USER_MESSAGE = "Someone else is signed in now. Nothing was saved."
+
 
 def get_current_user(
     request: Request,
@@ -32,6 +37,12 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
+        )
+    page_user = request.headers.get(PAGE_USER_HEADER)
+    if page_user is not None and page_user != str(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=OTHER_USER_MESSAGE,
         )
     return user
 

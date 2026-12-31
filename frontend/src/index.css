@@ -474,6 +474,31 @@
   min-height: 0;
 }
 
+.sign-out-notice {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 28px;
+  border-bottom: 1px solid var(--surface-border);
+  background: var(--surface);
+}
+
+.sign-out-notice-text {
+  margin: 0;
+  color: var(--red);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sign-out-notice [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .shell-mobile-menu-backdrop {
   position: fixed;
   inset: 0;
@@ -1636,6 +1661,10 @@
 
   .shell-outlet {
     padding: 16px;
+  }
+
+  .sign-out-notice {
+    padding: 8px 16px;
   }
 
   .shell-search {
@@ -3804,6 +3833,11 @@ input[type="checkbox"] {
   overflow-y: auto;
 }
 
+/* Above every other layer: the warning can appear on top of any page. */
+.delete-warning-overlay {
+  z-index: 400;
+}
+
 .delete-title-dialog {
   background: var(--paper);
   border: 1px solid var(--rule);
@@ -3811,6 +3845,7 @@ input[type="checkbox"] {
   box-sizing: border-box;
   max-width: 480px;
   width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .delete-title-dialog h3 {
@@ -3822,6 +3857,7 @@ input[type="checkbox"] {
 .delete-title-text {
   margin: 0 0 8px;
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .delete-title-info {
@@ -3889,6 +3925,7 @@ input[type="checkbox"] {
   color: var(--text);
   font-size: 13px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .delete-title-actions {
@@ -3900,7 +3937,7 @@ input[type="checkbox"] {
 
 @media (min-width: 768px) {
   .delete-title-overlay {
-    align-items: center;
+    align-items: safe center;
   }
 
   .delete-title-dialog {
@@ -3962,7 +3999,8 @@ input[type="checkbox"] {
   box-shadow: var(--focus-ring-dark);
 }
 
-.queue-action-btn:disabled {
+.queue-action-btn:disabled,
+.queue-action-btn[aria-disabled="true"] {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -5129,7 +5167,7 @@ input[type="checkbox"] {
   height: 1px;
 }
 
-/* ── Now playing (Task 167, Gitea #80) ───────────────────────────── */
+/* ── Now playing (Task 167, #80) ───────────────────────────── */
 
 /* Home sidebar panel: match the padding of the other Home panel bodies
    (`.panel-off`, `.warn` use 14px sides), no browser list styling. */
@@ -5154,9 +5192,19 @@ input[type="checkbox"] {
   text-overflow: ellipsis;
 }
 
+.watching-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  height: 32px;
+  padding: 0 14px;
+}
+
 .watching-sub {
   margin: 0;
-  padding: 12px 14px 0;
+  padding: 0;
   font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
@@ -5197,9 +5245,13 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
-.watching-rail { padding-top: 10px; }
+.watching-rail { padding-top: 6px; }
+/* Override `.posters.discover-rail` scroll snapping so 10 s reorder refreshes
+   do not jump `scrollLeft` to follow a moved card (#141). */
+.posters.watching-rail { scroll-snap-type: none; }
 .watching-rail > figure { flex-basis: 120px; }
 .watching-card .meter { margin-top: 6px; }
+.watching-card .watching-bar-space { margin-top: 6px; height: 8px; }
 .watching-meta { margin: 2px 0 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .watching-more { margin: 0; padding: 0 14px 12px; font-size: 12px; }
 
@@ -5365,6 +5417,7 @@ input[type="checkbox"] {
   width: 100%;
   max-width: 100vw;
   overflow-x: hidden;
+  overflow-x: clip;
   background: var(--ground);
   color: var(--text);
 }
@@ -5558,6 +5611,14 @@ input[type="checkbox"] {
 
 .phone-banner--error {
   border-left-color: var(--red);
+}
+
+.sign-out-notice--phone {
+  top: calc(57px + env(safe-area-inset-top));
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px solid var(--surface-border);
+  border-left: 4px solid var(--red);
 }
 
 .phone-banner-text {

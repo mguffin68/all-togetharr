@@ -1,9 +1,11 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { useLocation, Link, useNavigate } from "react-router";
 import { ThemePicker } from "./ThemePicker";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageTitleProvider, usePageTitleOverride } from "./PageTitle";
 import { isManager, canRequest } from "../roles";
+import CheckFailedNotice from "../auth/CheckFailedNotice";
+import SignOutNotice from "../auth/SignOutNotice";
 
 type ShellUser = { name: string } | null | undefined;
 
@@ -354,7 +356,7 @@ function TopBar({
   const navigate = useNavigate();
 
   // Sync search box with URL when on /search
-  useEffect(() => {
+  useLayoutEffect(() => {
     const params = new URLSearchParams(location.search);
     const q = params.get("q");
     setSearchValue(q ?? "");
@@ -543,6 +545,8 @@ function ShellInner({
               menuButtonRef={menuButtonRef}
             />
           )}
+          <CheckFailedNotice />
+          <SignOutNotice />
           <div className="shell-outlet">{children}</div>
         </main>
       </div>

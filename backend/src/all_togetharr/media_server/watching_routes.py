@@ -1,5 +1,5 @@
 """Watching routes: GET /api/v1/watching (Task 168d) and its poster proxy
-(Task 170b, Gitea #116)."""
+(Task 170b, #116)."""
 
 import logging
 import re
@@ -41,6 +41,11 @@ router = APIRouter(prefix="/api/v1/watching", tags=["watching"])
 # and never reaches Jellyfin.
 _ITEM_ID_RE = re.compile(r"[0-9a-f]{32}")
 
+WATCHING_LIMIT = 8
+NEXT_UP_FETCH_LIMIT = 16
+RECENT_PLAYED_LIMIT = 24
+MIN_RESERVED_PER_SOURCE = 2
+
 
 class LiveItem(SessionItem):
     """A live session plus the poster URL the web app should render."""
@@ -56,6 +61,7 @@ class ResumeItem(BaseModel):
     runtime_seconds: int | None
     jellyfin_url: str | None
     poster_url: str | None = None
+    next_up: bool = False
 
 
 class WatchingServer(BaseModel):
@@ -85,6 +91,201 @@ def _poster_url(poster_item_id: object) -> str | None:
     if isinstance(poster_item_id, str):
         return f"/api/v1/watching/posters/{poster_item_id}"
     return None
+
+
+def _timestamp(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def merge_continue_watching(
+    resume_raw: list[dict],
+    next_up_raw: list[dict],
+    *,
+    series_last_played: dict[str, float] | None = None,
+    limit: int = WATCHING_LIMIT,
+) -> list[dict]:
+    """Deduplicate and merge half-watched items with next episodes."""
+    resume_seen_ids: set[str] = set()
+    resume_seen_series: set[str] = set()
+    deduped_resume: list[dict] = []
+    for item in resume_raw:
+        item_id = item["id"]
+        series_id = item.get("series_id")
+        if item_id in resume_seen_ids:
+            continue
+        if series_id is not None and series_id in resume_seen_series:
+            continue
+        resume_seen_ids.add(item_id)
+        if series_id is not None:
+            resume_seen_series.add(series_id)
+        deduped_resume.append(
+            {
+                **item,
+                "last_played": _timestamp(item.get("last_played")),
+                "next_up": False,
+            }
+        )
+
+    next_seen_ids: set[str] = set()
+    next_seen_series: set[str] = set()
+    deduped_next: list[dict] = []
+    for item in next_up_raw:
+        item_id = item["id"]
+        series_id = item.get("series_id")
+        if item_id in next_seen_ids:
+            continue
+        if series_id is not None and series_id in next_seen_series:
+            continue
+        next_seen_ids.add(item_id)
+        if series_id is not None:
+            next_seen_series.add(series_id)
+        last_played = _timestamp(item.get("last_played"))
+        if last_played is None and series_last_played and series_id is not None:
+            last_played = _timestamp(series_last_played.get(series_id))
+        deduped_next.append(
+            {
+                **item,
+                "position_seconds": 0,
+                "last_played": last_played,
+                "next_up": True,
+            }
+        )
+
+    resume_by_series = {
+        item["series_id"]: item
+        for item in deduped_resume
+        if item.get("series_id") is not None
+    }
+    drop_resume_series: set[str] = set()
+    next_queue: list[dict] = []
+    for item in deduped_next:
+        item_id = item["id"]
+        if item_id in resume_seen_ids:
+            continue
+        series_id = item.get("series_id")
+        if series_id is not None and series_id in resume_by_series:
+            resume_item = resume_by_series[series_id]
+            r_time = resume_item.get("last_played")
+            n_time = item.get("last_played")
+            if r_time is not None and n_time is not None and n_time > r_time:
+                drop_resume_series.add(series_id)
+                next_queue.append(item)
+            continue
+        next_queue.append(item)
+
+    resume_queue = [
+        item
+        for item in deduped_resume
+        if item.get("series_id") not in drop_resume_series
+    ]
+
+    reserve = min(MIN_RESERVED_PER_SOURCE, limit // 2)
+    r_target = min(reserve, len(resume_queue))
+    n_target = min(reserve, len(next_queue))
+    r_idx = 0
+    n_idx = 0
+    r_picked = 0
+    n_picked = 0
+    last_source: str | None = None
+    merged: list[dict] = []
+
+    while len(merged) < limit and (
+        r_idx < len(resume_queue) or n_idx < len(next_queue)
+    ):
+        if r_idx >= len(resume_queue):
+            pick = "next"
+        elif n_idx >= len(next_queue):
+            pick = "resume"
+        else:
+            slots_left = limit - len(merged)
+            needed_resume = max(0, r_target - r_picked)
+            needed_next = max(0, n_target - n_picked)
+            if slots_left <= needed_next and needed_next > 0:
+                pick = "next"
+            elif slots_left <= needed_resume and needed_resume > 0:
+                pick = "resume"
+            else:
+                r_time = resume_queue[r_idx].get("last_played")
+                n_time = next_queue[n_idx].get("last_played")
+                if r_time is not None and n_time is not None:
+                    pick = "resume" if r_time >= n_time else "next"
+                else:
+                    pick = "next" if last_source == "resume" else "resume"
+
+        if pick == "resume":
+            merged.append(resume_queue[r_idx])
+            r_idx += 1
+            r_picked += 1
+        else:
+            merged.append(next_queue[n_idx])
+            n_idx += 1
+            n_picked += 1
+        last_source = pick
+
+    return merged
+
+
+def _fetch_continue_watching(
+    client: JellyfinClient, raw_id: str, kind: str
+) -> list[dict]:
+    try:
+        resume_raw = client.resume_items(raw_id, limit=WATCHING_LIMIT)
+    except ValueError:
+        return []
+
+    next_up_ok = True
+    try:
+        next_up_raw = client.next_up_items(raw_id, limit=NEXT_UP_FETCH_LIMIT)
+    except JellyfinError as exc:
+        if exc.kind == "unauthorized":
+            raise
+        logger.warning("%s next up unavailable: %s", server_name(kind), exc.kind)
+        next_up_raw = []
+        next_up_ok = False
+    except ValueError:
+        logger.warning(
+            "%s next up unavailable: invalid_user_id", server_name(kind)
+        )
+        next_up_raw = []
+        next_up_ok = False
+
+    series_last_played: dict[str, float] = {}
+    needs_recent_dates = (
+        next_up_ok
+        and any(_timestamp(item.get("last_played")) is not None for item in resume_raw)
+        and any(
+            _timestamp(item.get("last_played")) is None
+            and item.get("series_id") is not None
+            for item in next_up_raw
+        )
+    )
+    if needs_recent_dates:
+        try:
+            series_last_played = client.recent_played_series_dates(
+                raw_id, limit=RECENT_PLAYED_LIMIT
+            )
+        except JellyfinError as exc:
+            if exc.kind == "unauthorized":
+                raise
+            logger.warning(
+                "%s recent episodes unavailable: %s",
+                server_name(kind),
+                exc.kind,
+            )
+        except ValueError:
+            logger.warning(
+                "%s recent episodes unavailable: invalid_user_id",
+                server_name(kind),
+            )
+
+    return merge_continue_watching(
+        resume_raw,
+        next_up_raw,
+        series_last_played=series_last_played,
+        limit=WATCHING_LIMIT,
+    )
 
 
 def _visible_live(sessions: list[dict], user: User, want: str) -> list[LiveItem]:
@@ -167,10 +368,7 @@ def get_watching(
                 sessions = client.active_sessions()
                 live_items = _visible_live(sessions, user, want)
                 if want:
-                    try:
-                        resume_raw = client.resume_items(raw_id)
-                    except ValueError:
-                        resume_raw = []
+                    resume_raw = _fetch_continue_watching(client, raw_id, kind)
         except JellyfinError as exc:
             raise HTTPException(
                 status_code=502, detail=f"Jellyfin: {exc.kind}"
@@ -205,9 +403,9 @@ def get_watching(
                 else:
                     try:
                         with silo_factory(config, token) as client:
-                            resume_raw = client.resume_items(raw_id)
-                    except ValueError:
-                        resume_raw = []
+                            resume_raw = _fetch_continue_watching(
+                                client, raw_id, kind
+                            )
                     except JellyfinError as exc:
                         if exc.kind == "unauthorized":
                             reconnect = True
@@ -226,9 +424,19 @@ def get_watching(
             runtime_seconds=item["runtime_seconds"],
             jellyfin_url=item_url(config, item["id"]),
             poster_url=_poster_url(item.get("poster_item_id")),
+            next_up=bool(item.get("next_up", False)),
         )
         for item in resume_raw
     ]
+    # A live row for an episode the server has not matched cannot name its
+    # series; Continue watching can, so the same title shows the same poster.
+    resume_posters = {
+        _poster_url(item["id"]): entry.poster_url
+        for item, entry in zip(resume_raw, resume, strict=True)
+        if entry.poster_url is not None
+    }
+    for live in live_items:
+        live.poster_url = resume_posters.get(live.poster_url, live.poster_url)
     return WatchingResponse(
         configured=True,
         linked=linked,

@@ -6,9 +6,14 @@ import {
   useState,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
-import { fetchApi, ApiError } from "../api";
+import type { Query, QueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "react-router";
+import { fetchApi, ApiError, NO_REASON, StaleSessionError } from "../api";
 import { formatSize } from "../format";
+import { libraryReturn } from "../library/libraryReturn";
+import { KEPT_KEYS } from "../session";
+import { titleOnPage, useGoneTitles, useShowDeleteWarning } from "./DeleteWarning";
+import type { TitleKey } from "./DeleteWarning";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -17,6 +22,33 @@ function getFocusable(container: HTMLElement): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
   );
+}
+
+/** Queries about a single title. This title is gone, and another title's page cannot show it. */
+const ONE_TITLE_KEY = /^(title|title-.+|artwork|delete-preview)$/;
+
+/** Pages with forms. They show no titles, and loading them again could undo what is typed there. */
+const FORM_PAGE = /^\/(settings|setup|account)(\/|$)/;
+
+/**
+ * Loads what the open page shows again. The sign-in and status checks around the page are left
+ * alone: App replaces the whole page when a sign-in check fails, and what is typed there is lost.
+ */
+async function refreshOpenPage(qc: QueryClient) {
+  const predicate = ({ queryKey: [key] }: Query) =>
+    !KEPT_KEYS.has(key) && !ONE_TITLE_KEY.test(String(key));
+  // An answer that is still on its way can be from before the delete.
+  await qc.cancelQueries({ predicate });
+  await qc.refetchQueries({ type: "active", predicate });
+}
+
+/** The app's own words when it has no such title. A 404 with other words is from something else. */
+const TITLE_GONE = "Title not found";
+
+/** The connection broke, or something in front of the app answered: the delete may still have worked. */
+function isUnclear(err: unknown) {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.status === 404 || (err.status >= 500 && err.message === NO_REASON);
 }
 
 interface DeletePreview {
@@ -44,14 +76,17 @@ export default function DeleteTitleDialog({
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [deleteState, setDeleteState] = useState<
-    "idle" | "pending" | "error" | "warning"
+    "idle" | "pending" | "error"
   >("idle");
   const [errorDetail, setErrorDetail] = useState("");
-  const [warning, setWarning] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef(false);
   const navigate = useNavigate();
+  const { state } = useLocation();
   const qc = useQueryClient();
+  const showWarning = useShowDeleteWarning();
+  const { isGone, markGone } = useGoneTitles();
 
   const { data: preview, isPending: previewPending } = useQuery({
     queryKey: ["delete-preview", titleId],
@@ -66,6 +101,7 @@ export default function DeleteTitleDialog({
   // dialog container itself and moves to the first control once content is
   // rendered.
   useLayoutEffect(() => {
+    openRef.current = true;
     const active = document.activeElement;
     if (active instanceof HTMLElement && active !== document.body) {
       openerRef.current = active;
@@ -78,6 +114,7 @@ export default function DeleteTitleDialog({
       (firstCheck ?? getFocusable(dialog)[0] ?? dialog).focus();
     }
     return () => {
+      openRef.current = false;
       openerRef.current?.focus();
     };
   }, []);
@@ -117,28 +154,57 @@ export default function DeleteTitleDialog({
     onClose();
   }, [onClose]);
 
-  const finishSuccess = useCallback(() => {
+  /** Another delete worked meanwhile, or the page already shows a new title with this number. */
+  const isOver = useCallback((title: TitleKey) => {
+    const { addedAt } = titleOnPage(qc, titleId);
+    return isGone(title) || (addedAt !== undefined && addedAt !== title.addedAt);
+  }, [qc, titleId, isGone]);
+
+  const finishSuccess = useCallback((titlePath: string, title: TitleKey) => {
+    const over = isOver(title);
+    markGone(title);
+    // Only the first news about this title changes the page.
+    if (over) {
+      if (openRef.current) onClose();
+      return;
+    }
+    // The Library shows its cached list until the new one arrives.
+    qc.setQueriesData<{ items: { id: number }[] }>(
+      { queryKey: ["titles"] },
+      (list) => list && { ...list, items: list.items.filter((item) => item.id !== titleId) },
+    );
+    // Empty this title's cache entry. Its page is still open, so invalidating or
+    // removing the entry would ask the server for the deleted title.
+    qc.getQueryCache().find({ queryKey: ["title", String(titleId)] })?.reset();
+    onClose();
+    // Someone who has opened another page meanwhile stays there. The router draws that page a
+    // moment later, so ask the browser.
+    const { pathname } = window.location;
+    if (pathname !== titlePath) {
+      if (!FORM_PAGE.test(pathname)) void refreshOpenPage(qc);
+      return;
+    }
     qc.invalidateQueries({ queryKey: ["titles"] });
-    qc.invalidateQueries({ queryKey: ["title"] });
     qc.invalidateQueries({ queryKey: ["queue"] });
     qc.invalidateQueries({ queryKey: ["wanted"] });
     qc.invalidateQueries({ queryKey: ["wanted-cutoff"] });
     qc.invalidateQueries({ queryKey: ["requests"] });
     qc.invalidateQueries({ queryKey: ["download-client"] });
     qc.invalidateQueries({ queryKey: ["recently-added"] });
-    onClose();
-    navigate("/library");
-  }, [qc, navigate, onClose]);
+    // Replace, so the Back button does not open the deleted title.
+    navigate(libraryReturn(state), { replace: true });
+  }, [qc, navigate, onClose, state, titleId, isOver, markGone]);
 
   const handleDelete = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      if (deleteState === "pending" || deleteState === "warning") return;
+      if (deleteState === "pending") return;
       setDeleteState("pending");
       setErrorDetail("");
-      setWarning(null);
 
       const url = `/api/v1/titles/${titleId}?delete_files=${deleteFiles}`;
+      const titlePath = window.location.pathname;
+      const title = titleOnPage(qc, titleId);
       fetchApi(url, { method: "DELETE" })
         .then((body) => {
           const w =
@@ -147,14 +213,31 @@ export default function DeleteTitleDialog({
               : null;
           if (typeof w === "string" && w) {
             // Partial success: the title was deleted but some files could
-            // not be removed.  Show the warning and wait for OK.
-            setDeleteState("warning");
-            setWarning(w);
-            return;
+            // not be removed.  The warning stays when this page closes.
+            showWarning({ ...title, name: titleName, type: titleType, text: w });
           }
-          finishSuccess();
+          finishSuccess(titlePath, title);
         })
         .catch((err) => {
+          // Someone else may be signed in by now, and this is not for them.
+          if (err instanceof StaleSessionError) return;
+          if (isOver(title)) return finishSuccess(titlePath, title);
+          // The router takes a closed page away a moment later, so ask the browser too.
+          if (!openRef.current || window.location.pathname !== titlePath) {
+            // Already gone, for example by an earlier click: that is what was asked for.
+            if (err instanceof ApiError && err.status === 404 && err.message === TITLE_GONE) return finishSuccess(titlePath, title);
+            const unclear = isUnclear(err);
+            showWarning({
+              ...title,
+              name: titleName,
+              type: titleType,
+              outcome: unclear ? "unknown" : "failed",
+              text: unclear
+                ? `No clear answer came from the server, for example because the connection was lost. The ${titleType} may or may not be deleted. Reload the Library to see if it is still there.`
+                : err.message,
+            });
+            return;
+          }
           setDeleteState("error");
           if (err instanceof ApiError) {
             setErrorDetail(err.message);
@@ -163,31 +246,16 @@ export default function DeleteTitleDialog({
           }
         });
     },
-    [deleteFiles, deleteState, titleId, finishSuccess],
+    [deleteFiles, deleteState, titleId, titleName, titleType, showWarning, isOver, finishSuccess, qc],
   );
-
-  const handleOk = useCallback(() => {
-    finishSuccess();
-  }, [finishSuccess]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // The delete already happened in warning state — Escape means OK.
-      if (deleteState === "warning") handleOk();
-      else handleCancel();
+      if (e.key === "Escape") handleCancel();
     };
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, [handleCancel, handleOk, deleteState]);
-
-  // Focus the OK button when the warning appears.
-  useEffect(() => {
-    if (deleteState !== "warning") return;
-    const dialog = dialogRef.current;
-    const ok = dialog?.querySelector<HTMLElement>(".delete-title-actions button");
-    ok?.focus();
-  }, [deleteState]);
+  }, [handleCancel]);
 
   const label = titleType === "movie" ? "Delete movie" : "Delete series";
   const previewData = preview;
@@ -196,9 +264,7 @@ export default function DeleteTitleDialog({
     <div
       className="delete-title-overlay"
       onClick={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (deleteState === "warning") handleOk();
-        else handleCancel();
+        if (e.target === e.currentTarget) handleCancel();
       }}
       role="presentation"
     >
@@ -235,22 +301,6 @@ export default function DeleteTitleDialog({
               </p>
             )}
 
-            {deleteState === "warning" ? (
-              <>
-                <p className="delete-title-warning" role="status">
-                  {warning}
-                </p>
-                <div className="delete-title-actions">
-                  <button
-                    type="button"
-                    className="btn btn--primary"
-                    onClick={handleOk}
-                  >
-                    OK
-                  </button>
-                </div>
-              </>
-            ) : (
             <form onSubmit={handleDelete}>
               <label className="delete-title-check">
                 <input
@@ -311,7 +361,6 @@ export default function DeleteTitleDialog({
                 </button>
               </div>
             </form>
-            )}
           </>
         ) : null}
       </div>

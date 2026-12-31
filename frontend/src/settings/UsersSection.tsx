@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchApi, ApiError } from "../api";
+import { fetchApi, fetchMe, ApiError } from "../api";
 import { resolveActiveServer, useSavedMediaServers } from "../mediaServer";
 
 export interface User {
@@ -68,7 +68,7 @@ export default function UsersSection() {
 
   const meQuery = useQuery({
     queryKey: ["auth-me"],
-    queryFn: () => (fetchApi("/api/v1/auth/me") as Promise<User>),
+    queryFn: () => fetchMe() as Promise<User | null>,
     retry: false,
   });
 

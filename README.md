@@ -71,7 +71,7 @@ The first visitor creates the admin account, so finish that step before anyone e
    docker compose up -d
    ```
 
-The database upgrades itself at startup. A newer database may not open in an older image, so going back means stopping the stack and restoring the copies you made. To stay on one version, use for example `:1.0.0` in both `image:` lines.
+The database upgrades itself at startup. A newer database may not open in an older image, so going back means stopping the stack and restoring the copies you made. To stay on one version, use for example `:1.0.1` in both `image:` lines.
 
 ### Building it yourself
 

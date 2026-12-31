@@ -7,9 +7,13 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 
 import DeleteTitleDialog from "./components/DeleteTitleDialog";
+import { DeleteWarningProvider } from "./components/DeleteWarning";
 import TitlePage from "./titles/TitlePage";
 import { ThemeProvider } from "./theme";
 import { fakeApi, json, healthy } from "./test/fakeApi";
+
+/** For its first half second the warning cannot be closed. */
+const warningCanClose = () => new Promise((resolve) => setTimeout(resolve, 550));
 
 function renderWithProviders(ui: ReactElement) {
   const client = new QueryClient({
@@ -18,7 +22,9 @@ function renderWithProviders(ui: ReactElement) {
   return {
     ...render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>{ui}</MemoryRouter>
+        <DeleteWarningProvider user="id:1">
+          <MemoryRouter>{ui}</MemoryRouter>
+        </DeleteWarningProvider>
       </QueryClientProvider>,
     ),
     client,
@@ -819,7 +825,7 @@ describe("DeleteTitleDialog — pending state", () => {
 });
 
 describe("DeleteTitleDialog — 200 with warning", () => {
-  it("shows the warning with role=status and navigates only after OK", async () => {
+  it("opens the Library at once and shows the warning on top until OK", async () => {
     const api = fakeApi({
       "GET /api/v1/titles/7/delete-preview": () =>
         json({
@@ -844,22 +850,24 @@ describe("DeleteTitleDialog — 200 with warning", () => {
     client.setQueryData(["titles"], { items: [] });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/titles/7"]}>
-          <Routes>
-            <Route
-              path="/titles/7"
-              element={
-                <DeleteTitleDialog
-                  titleId={7}
-                  titleName="Severance"
-                  titleType="series"
-                  onClose={() => {}}
-                />
-              }
-            />
-            <Route path="/library" element={<p>Library page</p>} />
-          </Routes>
-        </MemoryRouter>
+        <DeleteWarningProvider user="id:1">
+          <MemoryRouter initialEntries={["/titles/7"]}>
+            <Routes>
+              <Route
+                path="/titles/7"
+                element={
+                  <DeleteTitleDialog
+                    titleId={7}
+                    titleName="Severance"
+                    titleType="series"
+                    onClose={() => {}}
+                  />
+                }
+              />
+              <Route path="/library" element={<p>Library page</p>} />
+            </Routes>
+          </MemoryRouter>
+        </DeleteWarningProvider>
       </QueryClientProvider>,
     );
 
@@ -867,18 +875,17 @@ describe("DeleteTitleDialog — 200 with warning", () => {
     const deleteBtn = screen.getByRole("button", { name: "Delete" });
     await userEvent.click(deleteBtn);
 
-    // The warning shows with role=status and the leftover folder path.
-    const status = await screen.findByRole("status");
-    expect(status.textContent).toContain("/data/tv/Severance");
-    expect(status.textContent).toContain("Couldn't remove 1 leftover item");
-    // Not navigated yet, and the Delete button is gone.
-    expect(screen.queryByText("Library page")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-
-    // OK invalidates and navigates.
-    await userEvent.click(screen.getByRole("button", { name: "OK" }));
+    const warning = await screen.findByRole("alertdialog");
+    expect(warning.textContent).toContain("/data/tv/Severance");
+    expect(warning.textContent).toContain("Couldn't remove 1 leftover item");
+    // The deleted title's page is closed: it would ask for the title again.
     await screen.findByText("Library page");
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("alertdialog")).toBe(warning);
+
+    await warningCanClose();
+    await userEvent.click(within(warning).getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(client.getQueryState(["titles"])?.isInvalidated).toBe(true);
     const call = api.calls.find(
       (c) => c.path === "/api/v1/titles/7" && c.method === "DELETE",
@@ -909,11 +916,11 @@ describe("DeleteTitleDialog — 200 with warning", () => {
     await screen.findByText("Delete Severance?");
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
 
-    await screen.findByRole("status");
+    await screen.findByRole("alertdialog");
+    await warningCanClose();
     await userEvent.keyboard("{Escape}");
 
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

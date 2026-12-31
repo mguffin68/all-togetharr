@@ -1,4 +1,4 @@
-"""Task 164a — Pushover and Discord settings validation (Gitea #56)."""
+"""Task 164a — Pushover and Discord settings validation (#56)."""
 
 import pytest
 from sqlalchemy import select

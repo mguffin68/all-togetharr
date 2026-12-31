@@ -131,7 +131,7 @@ describe("account page", () => {
       const patch = calls.find(
         (c) => c.method === "PATCH" && c.path === "/api/v1/auth/me/ntfy-topic",
       );
-      expect(patch?.body).toEqual({ ntfy_topic: "my-topic" });
+      expect(patch?.body).toEqual({ ntfy_topic: "my-topic", user_id: 1 });
     });
     expect(await screen.findByText("Saved.")).toBeTruthy();
   });
@@ -164,7 +164,7 @@ describe("account page", () => {
       const patch = calls.find(
         (c) => c.method === "PATCH" && c.path === "/api/v1/auth/me/ntfy-topic",
       );
-      expect(patch?.body).toEqual({ ntfy_topic: null });
+      expect(patch?.body).toEqual({ ntfy_topic: null, user_id: 1 });
     });
     expect(await screen.findByText("Saved.")).toBeTruthy();
   });

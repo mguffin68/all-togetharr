@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams, Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchApi, ApiError } from "../api";
+import { usePageUser } from "../session";
 import { usePageTitle } from "../shell/PageTitle";
 import StageCell from "../home/StageCell";
 import type { TitleSeason } from "./useDiscover";
@@ -42,15 +43,16 @@ function Header({ title }: { title: { name: string; year: number | null; type: s
 
 function useRequestTitle(tmdbId: number, type: string) {
   const queryClient = useQueryClient();
+  const pageUser = usePageUser();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const mutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
+    mutationFn: ({ body, pageUser }: { body: Record<string, unknown>; pageUser: number | null }) =>
       fetchApi("/api/v1/requests", {
         method: "POST",
         body: JSON.stringify(body),
-      }) as Promise<{ request: unknown; already_available: boolean }>,
+      }, pageUser) as Promise<{ request: unknown; already_available: boolean }>,
     onSuccess: (data) => {
       const available = data.already_available || (data as { request: { status: string } }).request?.status === "available";
       setSuccessMsg(available ? "Already available to watch." : "Requested. You'll get it when it's ready.");
@@ -63,7 +65,12 @@ function useRequestTitle(tmdbId: number, type: string) {
     },
   });
 
-  return { mutation, errorMsg, successMsg, setErrorMsg };
+  const send = (body: Record<string, unknown>) => {
+    setErrorMsg(null);
+    mutation.mutate({ body, pageUser });
+  };
+
+  return { mutation, errorMsg, successMsg, send };
 }
 
 function MovieRequest({
@@ -73,7 +80,7 @@ function MovieRequest({
   tmdbId: number;
   onDone: () => void;
 }) {
-  const { mutation, errorMsg, successMsg, setErrorMsg } = useRequestTitle(tmdbId, "movie");
+  const { mutation, errorMsg, successMsg, send } = useRequestTitle(tmdbId, "movie");
 
   if (successMsg) {
     return <p className="panel-body">{successMsg}</p>;
@@ -84,7 +91,7 @@ function MovieRequest({
       {errorMsg && <p className="text-danger text-sm mb-3">{errorMsg}</p>}
       <button
         className="btn btn--primary"
-        onClick={() => { setErrorMsg(null); mutation.mutate({ tmdb_id: tmdbId, type: "movie" }); }}
+        onClick={() => send({ tmdb_id: tmdbId, type: "movie" })}
         disabled={mutation.isPending}
       >
         {mutation.isPending ? "Requesting…" : "Request"}
@@ -103,7 +110,7 @@ function SeasonPicker({
   const [checked, setChecked] = useState<Set<number>>(
     new Set(seasons.filter((s) => s.season_number > 0).map((s) => s.season_number)),
   );
-  const { mutation, errorMsg, successMsg, setErrorMsg } = useRequestTitle(tmdbId, "series");
+  const { mutation, errorMsg, successMsg, send } = useRequestTitle(tmdbId, "series");
 
   const toggle = (num: number) => {
     setChecked((prev) => {
@@ -139,14 +146,13 @@ function SeasonPicker({
       <button
         className="btn btn--primary mt-4"
         onClick={() => {
-          setErrorMsg(null);
           const allNonZeroChecked = seasons.filter((s) => s.season_number > 0).every((s) => checked.has(s.season_number));
           const hasSpecials = checked.has(0);
           const body: Record<string, unknown> = { tmdb_id: tmdbId, type: "series" };
           if (!(allNonZeroChecked && !hasSpecials)) {
             body.seasons = [...checked].sort((a, b) => a - b);
           }
-          mutation.mutate(body);
+          send(body);
         }}
         disabled={!hasAnyChecked || mutation.isPending}
       >

@@ -3,13 +3,17 @@
 import logging
 import re
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
 from all_togetharr.catalog.models import TitleType
+from all_togetharr.media_server.silo_ids import to_plain
 
 logger = logging.getLogger("all_togetharr.media_server.jellyfin")
+
+NEXT_UP_TIMEOUT = 3.0
 
 
 def auth_header(api_key: str) -> str:
@@ -181,6 +185,49 @@ def _parse_series_id(raw: object) -> str | None:
     return stripped
 
 
+def _parse_last_played(user_data: dict) -> float | None:
+    """Return ``UserData.LastPlayedDate`` as UTC epoch seconds, or ``None``."""
+    raw = user_data.get("LastPlayedDate")
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.timestamp()
+
+
+def _episode_series_id(item: dict) -> str | None:
+    """Return a normalised series id for an episode item, else ``None``."""
+    if item.get("Type") != "Episode":
+        return None
+    raw = item.get("SeriesId")
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        try:
+            return to_plain(stripped)
+        except ValueError:
+            pass
+    return _parse_series_id(raw)
+
+
+def _is_resumable_or_played(user_data: dict) -> bool:
+    """Return True when UserData marks an item as played or partly watched."""
+    if user_data.get("Played") is True:
+        return True
+    position_ticks = user_data.get("PlaybackPositionTicks")
+    return (
+        isinstance(position_ticks, int)
+        and not isinstance(position_ticks, bool)
+        and position_ticks > 0
+    )
+
+
 def _poster_item_id(item: dict) -> str | None:
     """Return the item id whose primary image should represent *item*.
 
@@ -260,6 +307,28 @@ class JellyfinClient:
             raise JellyfinError("unreachable") from None
         if resp.status_code in (401, 403):
             raise JellyfinError("unauthorized")
+        if resp.status_code >= 500:
+            raise JellyfinError("unreachable")
+        if resp.status_code != 200:
+            raise JellyfinError("bad_response")
+        try:
+            data = resp.json()
+        except (ValueError, TypeError):
+            raise JellyfinError("bad_response") from None
+        return data
+
+    def _get_short_timeout(
+        self, path: str, params: dict[str, Any] | None = None
+    ) -> Any:
+        """GET ``path`` with ``NEXT_UP_TIMEOUT``, separating 401 and 403."""
+        try:
+            resp = self._client.get(path, params=params, timeout=NEXT_UP_TIMEOUT)
+        except httpx.HTTPError:
+            raise JellyfinError("unreachable") from None
+        if resp.status_code == 401:
+            raise JellyfinError("unauthorized")
+        if resp.status_code == 403:
+            raise JellyfinError("key_scope")
         if resp.status_code >= 500:
             raise JellyfinError("unreachable")
         if resp.status_code != 200:
@@ -578,8 +647,116 @@ class JellyfinClient:
                     "position_seconds": position_seconds,
                     "runtime_seconds": runtime_seconds,
                     "poster_item_id": _poster_item_id(item),
+                    "series_id": _episode_series_id(item),
+                    "last_played": _parse_last_played(user_data),
                 }
             )
+        return result
+
+    def next_up_items(self, user_id: str, limit: int = 16) -> list[dict]:
+        """The user's next unstarted episodes for in-progress series."""
+        _check_user_id(user_id)
+        data = self._get_short_timeout(
+            "/Shows/NextUp",
+            params={
+                "UserId": user_id,
+                "Limit": limit,
+                "EnableResumable": "false",
+                "EnableUserData": "true",
+            },
+        )
+        if not isinstance(data, dict):
+            raise JellyfinError("bad_response")
+        items = data.get("Items")
+        if not isinstance(items, list):
+            raise JellyfinError("bad_response")
+        result: list[dict] = []
+        for item in items:
+            if len(result) >= limit:
+                break
+            if not isinstance(item, dict):
+                continue
+            raw_type = item.get("Type")
+            if raw_type is None:
+                effective_item = {**item, "Type": "Episode"}
+            elif raw_type == "Episode":
+                effective_item = item
+            else:
+                continue
+            item_id = effective_item.get("Id")
+            if not isinstance(item_id, str):
+                continue
+            user_data = effective_item.get("UserData")
+            if not isinstance(user_data, dict):
+                user_data = {}
+            if _is_resumable_or_played(user_data):
+                continue
+            kind, title = _item_kind_and_title(effective_item)
+            runtime_ticks = effective_item.get("RunTimeTicks")
+            if (
+                isinstance(runtime_ticks, int)
+                and not isinstance(runtime_ticks, bool)
+                and runtime_ticks >= 0
+            ):
+                runtime_seconds = runtime_ticks // 10_000_000
+            else:
+                runtime_seconds = None
+            result.append(
+                {
+                    "id": item_id,
+                    "kind": kind,
+                    "title": title,
+                    "position_seconds": 0,
+                    "runtime_seconds": runtime_seconds,
+                    "poster_item_id": _poster_item_id(effective_item),
+                    "series_id": _episode_series_id(effective_item),
+                    "last_played": _parse_last_played(user_data),
+                }
+            )
+        return result
+
+    def recent_played_series_dates(
+        self, user_id: str, limit: int = 24
+    ) -> dict[str, float]:
+        """Return ``{series_id: latest_last_played}`` for recently finished episodes."""
+        _check_user_id(user_id)
+        data = self._get_short_timeout(
+            f"/Users/{user_id}/Items",
+            params={
+                "IncludeItemTypes": "Episode",
+                "IsPlayed": "true",
+                "Recursive": "true",
+                "SortBy": "DatePlayed",
+                "SortOrder": "Descending",
+                "Limit": limit,
+                "EnableUserData": "true",
+                "EnableImages": "false",
+                "EnableTotalRecordCount": "false",
+            },
+        )
+        if not isinstance(data, dict):
+            raise JellyfinError("bad_response")
+        items = data.get("Items")
+        if not isinstance(items, list):
+            raise JellyfinError("bad_response")
+        result: dict[str, float] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if item.get("Type") != "Episode":
+                continue
+            series_id = _episode_series_id(item)
+            if series_id is None:
+                continue
+            user_data = item.get("UserData")
+            if not isinstance(user_data, dict):
+                continue
+            played_at = _parse_last_played(user_data)
+            if played_at is None:
+                continue
+            prev = result.get(series_id)
+            if prev is None or played_at > prev:
+                result[series_id] = played_at
         return result
 
     def primary_image(self, item_id: str, max_height: int = 330) -> tuple[bytes, str]:

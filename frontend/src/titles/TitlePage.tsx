@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useParams, Link } from "react-router";
+import { useParams, Link, useLocation } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchApi, ApiError } from "../api";
 import ReleasesPanel from "./ReleasesPanel";
@@ -13,6 +13,8 @@ import StageCell from "../home/StageCell";
 import type { Stage } from "../home/stage";
 import { isManager } from "../roles";
 import DeleteTitleDialog from "../components/DeleteTitleDialog";
+import { useHasDeleteWarning } from "../components/DeleteWarning";
+import { libraryReturn } from "../library/libraryReturn";
 import PlayerDialog from "./PlayerDialog";
 import ArtworkPickerDialog from "../components/ArtworkPickerDialog";
 import { ImagePlusIcon, TrashIcon, WallpaperIcon } from "../components/icons";
@@ -188,7 +190,10 @@ function useSectionData(
 
 export default function TitlePage({ role }: { role?: string | null }) {
   const { id } = useParams() as { id: string };
-  const validId = VALID_ID.test(id);
+  const deleted = useHasDeleteWarning(id);
+  // Nothing on this page asks for a title whose delete warning is still open.
+  const validId = VALID_ID.test(id) && !deleted;
+  const backToLibrary = libraryReturn(useLocation().state);
   const [activeSearch, setActiveSearch] = useState<{ season: number; episode: number | null } | null>(null);
   const [activeEpisodeIds, setActiveEpisodeIds] = useState<Set<number>>(new Set());
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -240,7 +245,7 @@ export default function TitlePage({ role }: { role?: string | null }) {
     return (
       <>
         <p>Title not found.</p>
-        <Link to="/library" className="text-sm underline">Back to library</Link>
+        <Link to={backToLibrary} className="text-sm underline">Back to library</Link>
       </>
     );
   }
@@ -255,14 +260,14 @@ export default function TitlePage({ role }: { role?: string | null }) {
       return (
         <>
           <p>Title not found.</p>
-          <Link to="/library" className="text-sm underline">Back to library</Link>
+          <Link to={backToLibrary} className="text-sm underline">Back to library</Link>
         </>
       );
     }
     return (
       <>
         <p role="alert">Couldn't load this title.</p>
-        <Link to="/library" className="text-sm underline">Back to library</Link>
+        <Link to={backToLibrary} className="text-sm underline">Back to library</Link>
       </>
     );
   }

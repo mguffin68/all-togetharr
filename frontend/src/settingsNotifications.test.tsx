@@ -1104,6 +1104,7 @@ describe("ntfy server save", () => {
   });
 
   it("shows 'Saved.' and keeps the value after saving", async () => {
+    let saved = "https://ntfy.sh";
     const api = fakeApi({
       "GET /api/health": healthy(),
       "GET /api/v1/auth/me": () => json(adminUser()),
@@ -1113,9 +1114,11 @@ describe("ntfy server save", () => {
         json({ key: "tmdb.api_key", value: null, secret: true, is_set: false }),
       "GET /api/v1/notifications/channels": () => json({ items: [] }),
       "GET /api/v1/notifications/settings": () =>
-        json({ ntfy_base_url: "https://ntfy.sh" }),
-      "PUT /api/v1/notifications/settings": (req) =>
-        json({ ntfy_base_url: (req.body as { ntfy_base_url: string }).ntfy_base_url }),
+        json({ ntfy_base_url: saved }),
+      "PUT /api/v1/notifications/settings": (req) => {
+        saved = (req.body as { ntfy_base_url: string }).ntfy_base_url;
+        return json({ ntfy_base_url: saved });
+      },
     });
     vi.stubGlobal("fetch", api.fetchMock);
     renderNotifications();

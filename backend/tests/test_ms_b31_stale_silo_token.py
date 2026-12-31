@@ -171,6 +171,12 @@ class FakeSiloClient:
         )
         return []
 
+    def next_up_items(self, user_id, limit=16):
+        return []
+
+    def recent_played_series_dates(self, user_id, limit=24):
+        return {}
+
 
 class FakeSiloFactory:
     def __init__(self):

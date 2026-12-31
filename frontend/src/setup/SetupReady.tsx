@@ -41,12 +41,10 @@ export default function SetupReady({
   const queryClient = useQueryClient();
   const pendingNavRef = useRef<string | null>(null);
   const savingRef = useRef(false);
-  const signedOutRef = useRef(false);
 
   const save = useSetupState();
 
   const signOut = () => {
-    signedOutRef.current = true;
     pendingNavRef.current = null;
     onLogout?.();
   };
@@ -69,7 +67,7 @@ export default function SetupReady({
         savingRef.current = false;
         const target = pendingNavRef.current;
         pendingNavRef.current = null;
-        if (signedOutRef.current || !target) return;
+        if (!target) return;
         if (data?.state !== "checklist" && data?.state !== "done") return;
         if (onLeaveSetup) onLeaveSetup(target);
         else navigate(target);

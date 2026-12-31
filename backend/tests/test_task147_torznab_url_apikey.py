@@ -1,4 +1,4 @@
-"""Task 147: a Torznab base URL never carries the API key (Gitea #107)."""
+"""Task 147: a Torznab base URL never carries the API key (#107)."""
 
 import httpx
 

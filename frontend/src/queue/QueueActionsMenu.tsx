@@ -247,8 +247,10 @@ export function QueueActionsMenu({
         ref={buttonRef}
         type="button"
         className="queue-action-btn"
-        disabled={isPending}
-        onClick={() => setOpen((o) => !o)}
+        aria-disabled={isPending || undefined}
+        onClick={() => {
+          if (!isPending) setOpen((o) => !o);
+        }}
         aria-label={`More actions for ${rowLabel}`}
         title={`More actions for ${rowLabel}`}
         aria-haspopup="menu"

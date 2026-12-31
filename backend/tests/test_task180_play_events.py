@@ -1,4 +1,4 @@
-"""Task 180 (Gitea #81): playback event routes.
+"""Task 180 (#81): playback event routes.
 
 POST /api/v1/play/{item_id}/start    -- report playback start.
 POST /api/v1/play/{item_id}/progress -- report playback progress.

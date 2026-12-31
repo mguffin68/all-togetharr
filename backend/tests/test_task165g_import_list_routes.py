@@ -1,4 +1,4 @@
-"""Task 165g — import list API routes (Gitea #79)."""
+"""Task 165g — import list API routes (#79)."""
 
 import pytest
 from sqlalchemy import select

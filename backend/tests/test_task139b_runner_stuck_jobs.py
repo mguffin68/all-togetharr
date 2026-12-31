@@ -1,4 +1,4 @@
-"""Task 139b (Gitea #98): a job never stays stuck in `running`.
+"""Task 139b (#98): a job never stays stuck in `running`.
 
 A stale-job watchdog requeues RUNNING jobs older than `stale_after`, and
 status writes retry on fresh sessions so a 'database is locked' commit can

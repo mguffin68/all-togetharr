@@ -1,4 +1,4 @@
-"""Task 101: resilient title deletion (Gitea #39).
+"""Task 101: resilient title deletion (#39).
 
 Covers the reordered delete flow:
 - Media files are deleted FIRST.  If any media file cannot be deleted, the

@@ -7,12 +7,19 @@ import { useTitlePreview } from "../discover/useDiscover";
 import StageCell from "../home/StageCell";
 import { stageLabel, type Stage } from "../home/stage";
 import { canRequest } from "../roles";
+import { usePageUser } from "../session";
 import {
   formatVoteAverage,
   phonePosterProxyUrl,
   resolveDiscoverStatus,
   type PhoneSheetSeed,
 } from "./phonePoster";
+import PhoneTmdbNotice, {
+  isTmdbKeyMissing,
+  tmdbFailureText,
+  tmdbKeyText,
+  PhoneTmdbKeyLink,
+} from "./PhoneTmdbNotice";
 
 interface RequestApiResponse {
   request?: {
@@ -44,6 +51,7 @@ export default function PhoneTitleSheet({
   triggerRef,
 }: PhoneTitleSheetProps) {
   const queryClient = useQueryClient();
+  const pageUser = usePageUser();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
   const onCloseRef = useRef(onClose);
@@ -63,7 +71,10 @@ export default function PhoneTitleSheet({
 
   const [imgFailed, setImgFailed] = useState(false);
   const [requestResult, setRequestResult] = useState<{ stage: Stage; message: string } | null>(null);
-  const [requestError, setRequestError] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<{
+    error: unknown;
+    missingKey: boolean;
+  } | null>(null);
   const [uncheckedState, setUncheckedState] = useState<{
     key: string | null;
     set: Set<number>;
@@ -82,6 +93,12 @@ export default function PhoneTitleSheet({
     setRequestResult(null);
     setRequestError(null);
   }, [seedKey]);
+
+  // A missing-key request error is stale once the preview has loaded again
+  // (e.g. after the admin adds a key in another tab). Other errors stay put.
+  useEffect(() => {
+    setRequestError((prev) => (prev?.missingKey ? null : prev));
+  }, [previewQuery.dataUpdatedAt]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -115,11 +132,11 @@ export default function PhoneTitleSheet({
   }, [isOpen, triggerRef]);
 
   const requestMutation = useMutation({
-    mutationFn: (payload: RequestPayload) =>
+    mutationFn: ({ pageUser, ...payload }: RequestPayload & { pageUser: number | null }) =>
       fetchApi("/api/v1/requests", {
         method: "POST",
         body: JSON.stringify(payload),
-      }) as Promise<RequestApiResponse>,
+      }, pageUser) as Promise<RequestApiResponse>,
     onMutate: () => {
       setRequestError(null);
     },
@@ -144,12 +161,20 @@ export default function PhoneTitleSheet({
     },
     onError: (err, variables) => {
       if (`${variables.type}:${variables.tmdb_id}` === activeSeedKeyRef.current) {
-        setRequestError(err instanceof ApiError ? err.message : "Request failed.");
+        setRequestError({ error: err, missingKey: isTmdbKeyMissing(err) });
       }
     },
   });
 
   if (!seed) return null;
+
+  const previewKeyMissing = previewQuery.isError && isTmdbKeyMissing(previewQuery.error);
+  const requestErrorText = requestError
+    ? requestError.missingKey
+      ? tmdbKeyText(role)
+      : (tmdbFailureText(requestError.error) ??
+        (requestError.error instanceof ApiError ? requestError.error.message : "Request failed."))
+    : null;
 
   const isSubmittingCurrent = Boolean(
     seed &&
@@ -232,7 +257,7 @@ export default function PhoneTitleSheet({
             tmdb_id: seed.tmdb_id,
             type: seed.type,
           };
-    requestMutation.mutate(payload);
+    requestMutation.mutate({ ...payload, pageUser });
   };
 
   return (
@@ -305,22 +330,29 @@ export default function PhoneTitleSheet({
             {overview || "No overview available."}
           </p>
 
-          {previewQuery.isError && (
-            <div className="phone-sheet-alert" role="alert">
-              <p className="phone-error">
-                {previewQuery.error instanceof ApiError
-                  ? previewQuery.error.message
-                  : "Couldn't load title details."}
-              </p>
-              <button
-                type="button"
-                className="phone-btn phone-btn--ghost phone-btn--inline"
-                onClick={() => void previewQuery.refetch()}
-              >
-                Retry
-              </button>
-            </div>
-          )}
+          {previewQuery.isError &&
+            (previewKeyMissing ? (
+              <PhoneTmdbNotice
+                role={role}
+                onRetry={() => void previewQuery.refetch()}
+              />
+            ) : (
+              <div className="phone-sheet-alert" role="alert">
+                <p className="phone-error">
+                  {tmdbFailureText(previewQuery.error) ??
+                    (previewQuery.error instanceof ApiError
+                      ? previewQuery.error.message
+                      : "Couldn't load title details.")}
+                </p>
+                <button
+                  type="button"
+                  className="phone-btn phone-btn--ghost phone-btn--inline"
+                  onClick={() => void previewQuery.refetch()}
+                >
+                  Retry
+                </button>
+              </div>
+            ))}
 
           {isRequestable && hasRegularSeasons && (
             <div
@@ -374,59 +406,63 @@ export default function PhoneTitleSheet({
           )}
         </div>
 
-        <div className="phone-sheet-actions">
-          {requestError && (
-            <p className="phone-error phone-sheet-action-msg" role="alert">
-              {requestError}
-            </p>
-          )}
+        {!previewKeyMissing && (
+          <div className="phone-sheet-actions">
+            {requestErrorText && (
+              <p className="phone-error phone-sheet-action-msg" role="alert">
+                {requestErrorText}
+              </p>
+            )}
 
-          {previewQuery.isPending ? (
-            <button
-              type="button"
-              className="phone-btn phone-btn--ghost"
-              disabled
-            >
-              Checking status…
-            </button>
-          ) : previewQuery.isError ? (
-            <p className="phone-hint phone-sheet-action-msg">
-              Retry loading details to check request status.
-            </p>
-          ) : requestResult ? (
-            <p className="phone-sheet-confirm" role="status">
-              {requestResult.message}
-            </p>
-          ) : liveInLibrary ? (
-            <p className="phone-sheet-note">
-              {liveInLibrary.stage === "available"
-                ? "Already available to watch."
-                : `In your library — ${stageLabel(liveInLibrary.stage)}.`}
-            </p>
-          ) : liveRequested ? (
-            <p className="phone-sheet-note">Already requested.</p>
-          ) : !userCanRequest ? (
-            <p className="phone-hint phone-sheet-action-msg">
-              Your account can browse Discover but cannot submit requests.
-            </p>
-          ) : (
-            <>
-              {zeroSeasonsChecked && (
-                <p className="phone-hint phone-sheet-action-msg">
-                  Select at least one season.
-                </p>
-              )}
+            {requestError?.missingKey && role === "admin" && <PhoneTmdbKeyLink />}
+
+            {previewQuery.isPending ? (
               <button
                 type="button"
-                className="phone-btn phone-btn--primary"
-                disabled={zeroSeasonsChecked || isSubmittingCurrent}
-                onClick={handleRequestSubmit}
+                className="phone-btn phone-btn--ghost"
+                disabled
               >
-                {isSubmittingCurrent ? "Requesting…" : "Request"}
+                Checking status…
               </button>
-            </>
-          )}
-        </div>
+            ) : previewQuery.isError ? (
+              <p className="phone-hint phone-sheet-action-msg">
+                Retry loading details to check request status.
+              </p>
+            ) : requestResult ? (
+              <p className="phone-sheet-confirm" role="status">
+                {requestResult.message}
+              </p>
+            ) : liveInLibrary ? (
+              <p className="phone-sheet-note">
+                {liveInLibrary.stage === "available"
+                  ? "Already available to watch."
+                  : `In your library — ${stageLabel(liveInLibrary.stage)}.`}
+              </p>
+            ) : liveRequested ? (
+              <p className="phone-sheet-note">Already requested.</p>
+            ) : !userCanRequest ? (
+              <p className="phone-hint phone-sheet-action-msg">
+                Your account can browse Discover but cannot submit requests.
+              </p>
+            ) : (
+              <>
+                {zeroSeasonsChecked && (
+                  <p className="phone-hint phone-sheet-action-msg">
+                    Select at least one season.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="phone-btn phone-btn--primary"
+                  disabled={zeroSeasonsChecked || isSubmittingCurrent}
+                  onClick={handleRequestSubmit}
+                >
+                  {isSubmittingCurrent ? "Requesting…" : "Request"}
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

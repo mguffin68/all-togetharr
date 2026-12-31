@@ -6,6 +6,7 @@ import uuid
 import httpx
 
 from all_togetharr.media_server.jellyfin import JellyfinError
+from all_togetharr.media_server.silo_ids import poster_item_id
 
 _SILO_USER_NAMESPACE = uuid.UUID("3dfcc388-bf95-5572-bc16-7f1a375992dd")
 
@@ -132,7 +133,7 @@ def _normalize_session(row: object) -> dict | None:
         "transcode_reasons": transcode_reasons,
         "video_codec": video_codec,
         "audio_codec": audio_codec,
-        "poster_item_id": None,
+        "poster_item_id": poster_item_id(row.get("media_item_id")),
     }
 
 

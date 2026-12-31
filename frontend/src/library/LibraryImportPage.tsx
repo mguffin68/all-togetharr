@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchApi, ApiError } from "../api";
+import { fetchApi, ApiError, StaleSessionError } from "../api";
+import { currentSession } from "../session";
 import { formatSize } from "../format";
 import { type Monitor, MONITOR_OPTIONS } from "../add/monitor";
 import { useRootFolders, useQualityProfiles } from "../sharedQueries";
@@ -140,10 +141,12 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
   const selectedProfileId = qualityProfileId ?? defaultProfileId;
 
   async function runMatch(items: ScanItem[]) {
+    const startedIn = currentSession();
     const total = items.length;
     let done = 0;
     setMatchProgress({ done: 0, total });
     for (let i = 0; i < items.length; i += 25) {
+      if (startedIn !== currentSession()) return;
       const chunk = items.slice(i, i + 25);
       try {
         const data = (await fetchApi("/api/v1/library-import/match", {
@@ -158,6 +161,7 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
             })),
           }),
         })) as MatchResponse;
+        if (startedIn !== currentSession()) return;
         const byFolder = new Map((data.items ?? []).map((m) => [m.folder, m]));
         const chunkFolders = new Set(chunk.map((c) => c.folder));
         setRows((prev) =>
@@ -177,6 +181,7 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
           }),
         );
       } catch (err) {
+        if (err instanceof StaleSessionError || startedIn !== currentSession()) return;
         const message = err instanceof ApiError ? err.message : "Match failed";
         setMatchError(message);
         setRows((prev) =>
@@ -207,10 +212,12 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
     setPickerFor(null);
     setPickerQuery("");
     setSubmittedSearch("");
+    const startedIn = currentSession();
     try {
       const data = (await fetchApi(
         `/api/v1/library-import/scan?root_folder_id=${encodeURIComponent(folderId)}&type=${titleType}`,
       )) as ScanResponse;
+      if (startedIn !== currentSession()) return;
       const items = data.items ?? [];
       const newItems = items.filter((i) => i.status === "new");
       setScanSummary({
@@ -238,6 +245,7 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
       );
       await runMatch(newItems);
     } catch (err) {
+      if (err instanceof StaleSessionError || startedIn !== currentSession()) return;
       setScanError(err instanceof ApiError ? err.message : "Couldn't scan the folder.");
     } finally {
       setScanning(false);
@@ -273,9 +281,11 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
     setImportProgress({ done: 0, total: selected.length });
     let done = 0;
     let imported = 0;
+    const startedIn = currentSession();
     const failed: { folder: string; error: string }[] = [];
     const results: { matched: number; title: string; unmatched: string[]; duplicates: string[] }[] = [];
     for (let i = 0; i < selected.length; i += 100) {
+      if (startedIn !== currentSession()) return;
       const chunk = selected.slice(i, i + 100);
       try {
         const data = (await fetchApi("/api/v1/library-import", {
@@ -287,6 +297,7 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
             quality_profile_id: selectedProfileId,
           }),
         })) as AdoptResponse;
+        if (startedIn !== currentSession()) return;
         const okFolders = new Set<string>();
         for (const item of data.items ?? []) {
           if (item.ok) {
@@ -312,6 +323,7 @@ export default function LibraryImportPage({ role, titleType = "movie" }: { role?
             }),
         );
       } catch (err) {
+        if (err instanceof StaleSessionError || startedIn !== currentSession()) return;
         const message = err instanceof ApiError ? err.message : "Import failed";
         for (const r of chunk) {
           failed.push({ folder: r.folder, error: message });

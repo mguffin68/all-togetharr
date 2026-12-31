@@ -1,4 +1,4 @@
-"""Tests for task 165h: the import_lists_sync job (Gitea #79)."""
+"""Tests for task 165h: the import_lists_sync job (#79)."""
 
 from datetime import timedelta
 

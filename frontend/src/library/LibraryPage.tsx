@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useSearchParams, Link } from "react-router";
+import { useLocation, useSearchParams, Link } from "react-router";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { fetchApi } from "../api";
 import StageCell from "../home/StageCell";
@@ -44,6 +44,11 @@ interface TitlesResponse {
   page_size: number;
 }
 
+/** A page of titles, with the filters it was asked for. */
+interface TitlesPage extends TitlesResponse {
+  filters: string;
+}
+
 function parsePage(raw: string | null): number {
   if (!raw) return 1;
   const n = Number(raw);
@@ -75,6 +80,7 @@ function getStoredPageSize(): number | null {
 }
 
 export default function LibraryPage({ role }: { role?: string | null }) {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const rawType = searchParams.get("type");
@@ -102,7 +108,10 @@ export default function LibraryPage({ role }: { role?: string | null }) {
   // URL beats localStorage; invalid values fall back to the stored one, else 50.
   const pageSize = parsePageSize(rawPageSize) ?? getStoredPageSize() ?? 50;
 
-  const query = useQuery<TitlesResponse>({
+  // Page, sort and page size do not change how many titles there are.
+  const filters = JSON.stringify([type, status, q]);
+
+  const query = useQuery<TitlesPage>({
     queryKey: ["titles", { type, status, q, page, sort, pageSize }],
     queryFn: async () => {
       const qs = new URLSearchParams();
@@ -113,33 +122,57 @@ export default function LibraryPage({ role }: { role?: string | null }) {
       if (type) qs.set("type", type);
       if (status) qs.set("status", status);
       if (q) qs.set("q", q);
-      return fetchApi("/api/v1/titles?" + qs.toString()) as Promise<TitlesResponse>;
+      const list = (await fetchApi("/api/v1/titles?" + qs.toString())) as TitlesResponse;
+      return { ...list, filters };
     },
     placeholderData: keepPreviousData,
   });
 
-  function updateParam(key: string, value: string | null) {
-    const next = new URLSearchParams(searchParams);
-    if (value) {
-      next.set(key, value);
-    } else {
-      next.delete(key);
+  // True while the screen still shows the browser's address, i.e. no earlier
+  // action is waiting to be drawn. Then the rendered count and page belong to
+  // this address; otherwise they describe a list that is about to be replaced.
+  function screenIsCurrent() {
+    return window.location.pathname === location.pathname && window.location.search === location.search;
+  }
+
+  // The router draws an action a moment later, so a quick second action starts
+  // from the address the browser has by then, not from the one on screen.
+  function pushParams(change: (next: URLSearchParams) => void) {
+    if (window.location.pathname !== location.pathname) return; // already leaving
+    const current = new URLSearchParams(window.location.search);
+    const next = new URLSearchParams(current);
+    change(next);
+    // The stored page size can change later, so the entry being left keeps the
+    // size it was shown with. Otherwise Back would show other titles there.
+    if (parsePageSize(current.get("page_size")) === null) {
+      current.set("page_size", String(pageSize));
+      setSearchParams(current, { replace: true });
     }
-    next.delete("page");
     setSearchParams(next);
+  }
+
+  function updateParam(key: string, value: string | null) {
+    pushParams((next) => {
+      if (value) {
+        next.set(key, value);
+      } else {
+        next.delete(key);
+      }
+      next.delete("page");
+    });
   }
 
   function setView(nextView: "posters" | "list") {
     try {
       localStorage.setItem("library.view", nextView);
     } catch { /* storage unavailable */ }
-    const next = new URLSearchParams(searchParams);
-    if (nextView === "posters") {
-      next.delete("view");
-    } else {
-      next.set("view", "list");
-    }
-    setSearchParams(next);
+    pushParams((next) => {
+      if (nextView === "posters") {
+        next.delete("view");
+      } else {
+        next.set("view", "list");
+      }
+    });
   }
 
   function handleTypeChange(e: React.ChangeEvent<HTMLSelectElement>) {
@@ -162,10 +195,13 @@ export default function LibraryPage({ role }: { role?: string | null }) {
   }
 
   function handlePageChange(delta: number) {
-    const target = Math.min(Math.max(1, page + delta), totalPages);
-    const next = new URLSearchParams(searchParams);
-    next.set("page", String(target));
-    setSearchParams(next);
+    // Compared before pushParams changes the address. If an earlier action is
+    // not on screen yet, the count is not this page's, so treat it as unknown.
+    const screenCurrent = screenIsCurrent();
+    pushParams((next) => {
+      const target = Math.max(1, parsePage(next.get("page")) + delta);
+      next.set("page", String(countIsKnown && screenCurrent ? Math.min(target, totalPages) : target));
+    });
   }
 
   function handlePageSizeChange(e: React.ChangeEvent<HTMLSelectElement>) {
@@ -173,39 +209,46 @@ export default function LibraryPage({ role }: { role?: string | null }) {
     try {
       localStorage.setItem("library.page_size", value);
     } catch { /* storage unavailable */ }
-    const next = new URLSearchParams(searchParams);
-    next.set("page_size", value);
-    next.delete("page");
-    setSearchParams(next);
+    pushParams((next) => {
+      next.set("page_size", value);
+      next.delete("page");
+    });
   }
 
   function clearFilters() {
-    const next = new URLSearchParams(searchParams);
-    next.delete("type");
-    next.delete("status");
-    next.delete("q");
-    next.delete("page");
-    setSearchParams(next);
+    pushParams((next) => {
+      next.delete("type");
+      next.delete("status");
+      next.delete("q");
+      next.delete("page");
+    });
   }
 
   const items = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
   // All (page_size=0) is a single page in the UI, regardless of the echoed response.
   const totalPages = pageSize === 0 ? 1 : Math.max(1, Math.ceil(total / pageSize));
+  // False while a list with other filters is still on screen: its count is not this one's.
+  const countIsKnown = query.data?.filters === filters;
   const hasFilters = Boolean(type || status || q);
   const isAdmin = role === "admin";
   const isManagerOrAdmin = role === "manager" || role === "admin";
+  // Read by libraryReturn, so the title's page can come back to this view.
+  const titleState = { librarySearch: searchParams.toString() };
 
   // If the page in the URL is past the end once data arrives, land on the last
-  // valid page instead of showing an empty panel.
+  // valid page instead of showing an empty panel. The previous list, shown while
+  // this one loads, says nothing about where this one ends.
   useEffect(() => {
-    if (!query.data) return;
+    if (!query.data || query.isPlaceholderData) return;
+    // An action is on its way to the screen; its own list decides.
+    if (!screenIsCurrent()) return;
     if (page > totalPages) {
       const next = new URLSearchParams(searchParams);
       next.set("page", String(totalPages));
       setSearchParams(next, { replace: true });
     }
-  }, [query.data, page, totalPages, searchParams, setSearchParams]);
+  }, [query.data, query.isPlaceholderData, page, totalPages, location.pathname, location.search, searchParams, setSearchParams]);
 
   function metaLine(item: TitleItem) {
     const parts: string[] = [];
@@ -237,12 +280,12 @@ export default function LibraryPage({ role }: { role?: string | null }) {
               type="button"
               className="btn btn--sm"
               onClick={() => handlePageChange(1)}
-              disabled={page >= totalPages}
+              disabled={countIsKnown && page >= totalPages}
             >
               Next
             </button>
             <span className="mute" style={{ fontSize: "13px" }}>
-              Page {page} of {totalPages}
+              Page {page}{countIsKnown ? ` of ${totalPages}` : ""}
             </span>
           </>
         )}
@@ -376,7 +419,9 @@ export default function LibraryPage({ role }: { role?: string | null }) {
           {query.data && total > 0 ? renderPageSizeControl() : null}
         </h2>
         {query.data && total > 0 ? renderPagination() : null}
-        {query.isPending ? (
+        {/* No items but a total: this page is past the end and the last page is on its
+            way — unless the reload failed, then the error with Retry shows below. */}
+        {query.isPending || (total > 0 && items.length === 0 && !query.isError) ? (
           view === "posters" ? (
             <div className="posters library-posters">
               {Array.from({ length: 12 }).map((_, i) => (
@@ -430,7 +475,7 @@ export default function LibraryPage({ role }: { role?: string | null }) {
           <div className="posters library-posters">
             {items.map((item) => (
               <figure key={item.id}>
-                <Link to={`/titles/${item.id}`} aria-label={item.name}>
+                <Link to={`/titles/${item.id}`} state={titleState} aria-label={item.name}>
                   {item.poster_url ? (
                     <img
                       src={item.poster_url}
@@ -475,7 +520,7 @@ export default function LibraryPage({ role }: { role?: string | null }) {
                 {items.map((item) => (
                   <tr key={item.id}>
                     <td className="t">
-                      <Link to={`/titles/${item.id}`}>{item.name}</Link>
+                      <Link to={`/titles/${item.id}`} state={titleState}>{item.name}</Link>
                       {item.year ? <i>{item.year}</i> : null}
                     </td>
                     <td>

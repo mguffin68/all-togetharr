@@ -81,6 +81,8 @@ def test_resume_items_returns_jellyfin_shape_with_plain_hex_ids():
             "position_seconds": 125,
             "runtime_seconds": 6000,
             "poster_item_id": ITEM_ID,
+            "series_id": None,
+            "last_played": None,
         },
         {
             "id": "11111111111111111111111111111111",
@@ -89,6 +91,8 @@ def test_resume_items_returns_jellyfin_shape_with_plain_hex_ids():
             "position_seconds": 30,
             "runtime_seconds": 3000,
             "poster_item_id": SERIES_ID,
+            "series_id": SERIES_ID,
+            "last_played": None,
         },
     ]
     assert len(requests) == 1
@@ -128,6 +132,8 @@ def test_resume_items_episode_without_series_id_uses_own_poster_and_defaults():
             "position_seconds": 0,
             "runtime_seconds": None,
             "poster_item_id": ITEM_ID,
+            "series_id": None,
+            "last_played": None,
         }
     ]
 

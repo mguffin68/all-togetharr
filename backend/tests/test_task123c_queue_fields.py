@@ -1,5 +1,5 @@
 """Task 123c — queue_event fields/title_id payload, exact-duplicate suppression,
-and _deliver link composition (Gitea #56 follow-up).
+and _deliver link composition (#56 follow-up).
 
 Fixtures and helpers follow tests/test_task164c_service_poster.py; the
 429-then-204 retry test follows the runner pattern from

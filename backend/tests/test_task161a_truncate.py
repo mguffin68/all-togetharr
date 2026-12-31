@@ -1,4 +1,4 @@
-"""Task 161a: UTF-8 truncation helper in importer naming (Gitea #74)."""
+"""Task 161a: UTF-8 truncation helper in importer naming (#74)."""
 
 from all_togetharr.importer.naming import (
     NamingContext,

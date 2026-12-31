@@ -1,4 +1,4 @@
-"""Task 170b — poster URLs and GET /api/v1/watching/posters/{item_id} (Gitea #116)."""
+"""Task 170b — poster URLs and GET /api/v1/watching/posters/{item_id} (#116)."""
 
 from sqlalchemy import select
 
@@ -91,6 +91,12 @@ class FakeClient:
         if self._factory.resume_error is not None:
             raise self._factory.resume_error
         return self._factory.resume_result
+
+    def next_up_items(self, user_id, limit=16):
+        return []
+
+    def recent_played_series_dates(self, user_id, limit=24):
+        return {}
 
     def primary_image(self, item_id, max_height=330):
         self._factory.image_calls.append(item_id)

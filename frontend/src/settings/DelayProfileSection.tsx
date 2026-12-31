@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchApi, ApiError } from "../api";
+import { useSavedForm } from "../useSavedForm";
 
 /* ── types matching backend → all_togetharr/decisions/routes.py ── */
 
@@ -10,36 +10,34 @@ interface DelayProfile {
   updated_at: string;
 }
 
+/** What the form shows. The delay is text, so that it can be empty while typing. */
+function savedValues(data: DelayProfile | undefined) {
+  return { delay: String(data?.delay_minutes ?? ""), bypass: data?.bypass_if_highest_quality ?? false };
+}
+
 export default function DelayProfileSection() {
   const queryClient = useQueryClient();
-  const [delayMinutes, setDelayMinutes] = useState("");
-  const [bypass, setBypass] = useState(false);
-  const [saved, setSaved] = useState(false);
 
   const { data, isPending, isError, refetch } = useQuery<DelayProfile>({
     queryKey: ["delay-profile"],
     queryFn: () => fetchApi("/api/v1/delay-profile") as Promise<DelayProfile>,
   });
 
-  useEffect(() => {
-    if (data) {
-      setDelayMinutes(String(data.delay_minutes));
-      setBypass(data.bypass_if_highest_quality);
-    }
-  }, [data]);
+  const { form, changed, edit, keep, finish } = useSavedForm(savedValues(data));
 
   const saveMutation = useMutation({
-    mutationFn: async () =>
+    mutationFn: async (sent: typeof form) =>
       fetchApi("/api/v1/delay-profile", {
         method: "PUT",
         body: JSON.stringify({
-          delay_minutes: Number(delayMinutes),
-          bypass_if_highest_quality: bypass,
+          delay_minutes: Number(sent.delay),
+          bypass_if_highest_quality: sent.bypass,
         }),
-      }),
-    onSuccess: () => {
+      }) as Promise<DelayProfile>,
+    onSuccess: (answer, sent) => {
+      queryClient.setQueryData(["delay-profile"], answer);
       queryClient.invalidateQueries({ queryKey: ["delay-profile"] });
-      setSaved(true);
+      finish(sent, savedValues(answer));
     },
   });
 
@@ -52,13 +50,14 @@ export default function DelayProfileSection() {
             <span className="skeleton" />
             <span className="skeleton" />
           </div>
-        ) : (
+        ) : data && (
           <form
             className="settings-add-form"
             style={{ display: "flex", flexDirection: "column", gap: "8px", maxWidth: "320px" }}
             onSubmit={(e) => {
               e.preventDefault();
-              saveMutation.mutate();
+              keep();
+              saveMutation.mutate(form);
             }}
           >
             <label htmlFor="dp-delay">Delay (minutes)</label>
@@ -67,22 +66,17 @@ export default function DelayProfileSection() {
               type="number"
               min={0}
               max={10080}
+              required
               className="settings-field"
-              value={delayMinutes}
-              onChange={(e) => {
-                setDelayMinutes(e.target.value);
-                setSaved(false);
-              }}
+              value={form.delay}
+              onChange={(e) => edit({ delay: e.target.value })}
             />
             <label htmlFor="dp-bypass" style={{ fontSize: "12px" }}>
               <input
                 id="dp-bypass"
                 type="checkbox"
-                checked={bypass}
-                onChange={(e) => {
-                  setBypass(e.target.checked);
-                  setSaved(false);
-                }}
+                checked={form.bypass}
+                onChange={(e) => edit({ bypass: e.target.checked })}
                 style={{ width: "1em" }}
               />{" "}
               Skip delay when the highest quality is available
@@ -92,7 +86,7 @@ export default function DelayProfileSection() {
                 {(saveMutation.error as ApiError).message}
               </p>
             )}
-            {saved && <p className="panel-off">Saved.</p>}
+            {saveMutation.isSuccess && !changed && <p className="panel-off">Saved.</p>}
             <div className="form-actions">
               <button type="submit" className="btn btn--primary" disabled={saveMutation.isPending}>
                 Save

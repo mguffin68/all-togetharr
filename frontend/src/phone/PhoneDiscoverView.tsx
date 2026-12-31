@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, fetchApi } from "../api";
 import { CloseIcon, SearchIcon } from "../components/icons";
-import { DISCOVER_ROWS } from "../discover/useDiscover";
+import { DISCOVER_ROWS, useDiscoverRowPages } from "../discover/useDiscover";
 import { canRequest } from "../roles";
 import PhoneDiscoverRow from "./PhoneDiscoverRow";
 import PhonePosterCard from "./PhonePosterCard";
 import PhoneTitleSheet from "./PhoneTitleSheet";
+import PhoneTmdbNotice, {
+  isTmdbKeyMissing,
+  tmdbFailureText,
+} from "./PhoneTmdbNotice";
 import {
   searchItemToSeed,
   type PhoneSheetSeed,
@@ -18,11 +22,13 @@ interface PhoneDiscoverViewProps {
 }
 
 export default function PhoneDiscoverView({ role }: PhoneDiscoverViewProps) {
+  const queryClient = useQueryClient();
   const canSearch = canRequest(role);
   const [inputValue, setInputValue] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [selectedTitle, setSelectedTitle] = useState<PhoneSheetSeed | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -51,6 +57,30 @@ export default function PhoneDiscoverView({ role }: PhoneDiscoverViewProps) {
       ) as Promise<SearchMetadataItem[]>,
     enabled: isSearching,
   });
+
+  // DISCOVER_ROWS is constant, so this hook order never changes. These hooks share
+  // the row query keys with PhoneDiscoverRow, so no requests are loaded twice.
+  const rowQueries = DISCOVER_ROWS.map((row) => useDiscoverRowPages(row.id));
+
+  const keyMissing =
+    rowQueries.some((q) => isTmdbKeyMissing(q.error)) ||
+    isTmdbKeyMissing(searchQuery.error);
+
+  // The panel replaces whatever had focus (search box or Retry button), so move
+  // focus to its heading without stealing focus from an open title sheet.
+  useEffect(() => {
+    if (keyMissing && document.activeElement === document.body) {
+      headingRef.current?.focus();
+    }
+  }, [keyMissing]);
+
+  const handleRetry = () => {
+    // Focus the heading now so a failed Retry keeps focus on the notice even if
+    // the panel stays mounted; the effect above handles a panel that remounts.
+    headingRef.current?.focus();
+    void queryClient.invalidateQueries({ queryKey: ["discover"] });
+    void queryClient.invalidateQueries({ queryKey: ["discover-search"] });
+  };
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -89,7 +119,7 @@ export default function PhoneDiscoverView({ role }: PhoneDiscoverViewProps) {
         Discover
       </h2>
 
-      {canSearch && (
+      {canSearch && !keyMissing && (
         <form
           className="phone-search-form"
           role="search"
@@ -127,7 +157,24 @@ export default function PhoneDiscoverView({ role }: PhoneDiscoverViewProps) {
         </form>
       )}
 
-      {isSearching ? (
+      {keyMissing ? (
+        <section className="phone-panel" aria-labelledby="phone-tmdb-key-heading">
+          <div className="phone-panel-head">
+            <h3
+              id="phone-tmdb-key-heading"
+              ref={headingRef}
+              tabIndex={-1}
+              style={{ outline: "none" }}
+              className="phone-panel-title"
+            >
+              TMDB key needed
+            </h3>
+          </div>
+          <div className="phone-panel-body">
+            <PhoneTmdbNotice role={role} discover onRetry={handleRetry} />
+          </div>
+        </section>
+      ) : isSearching ? (
         <section
           className="phone-panel phone-search-results"
           aria-labelledby="phone-search-results-heading"
@@ -152,9 +199,10 @@ export default function PhoneDiscoverView({ role }: PhoneDiscoverViewProps) {
           ) : searchQuery.isError ? (
             <div className="phone-discover-row-state" role="alert">
               <p className="phone-error">
-                {searchQuery.error instanceof ApiError
-                  ? searchQuery.error.message
-                  : "Couldn't search titles."}
+                {tmdbFailureText(searchQuery.error) ??
+                  (searchQuery.error instanceof ApiError
+                    ? searchQuery.error.message
+                    : "Couldn't search titles.")}
               </p>
               <button
                 type="button"

@@ -64,7 +64,7 @@ describe("SearchInput", () => {
   it("typing and pressing Enter navigates to /search?q=...", async () => {
     const { api } = renderApp("/");
 
-    const input = screen.getByRole("textbox", {
+    const input = await screen.findByRole("textbox", {
       name: "Search library and TMDB",
     }) as HTMLInputElement;
     expect(input).toBeTruthy();
@@ -81,7 +81,7 @@ describe("SearchInput", () => {
   it("blank Enter does not navigate", async () => {
     const { api } = renderApp("/");
 
-    const input = screen.getByRole("textbox", {
+    const input = await screen.findByRole("textbox", {
       name: "Search library and TMDB",
     }) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "   " } });
@@ -95,7 +95,7 @@ describe("SearchInput", () => {
   it("Ctrl+K focuses the input", async () => {
     renderApp("/");
 
-    const input = screen.getByRole("textbox", {
+    const input = await screen.findByRole("textbox", {
       name: "Search library and TMDB",
     }) as HTMLInputElement;
     expect(document.activeElement).not.toBe(input);
@@ -110,7 +110,7 @@ describe("SearchInput", () => {
   it("Escape blurs the input", async () => {
     renderApp("/");
 
-    const input = screen.getByRole("textbox", {
+    const input = await screen.findByRole("textbox", {
       name: "Search library and TMDB",
     }) as HTMLInputElement;
     await userEvent.click(input);
@@ -126,7 +126,7 @@ describe("SearchInput", () => {
   it("the box shows the current q on /search", async () => {
     renderApp("/search?q=hello");
 
-    const input = screen.getByRole("textbox", {
+    const input = await screen.findByRole("textbox", {
       name: "Search library and TMDB",
     }) as HTMLInputElement;
     expect(input.value).toBe("hello");
@@ -279,7 +279,8 @@ describe("SearchPage", () => {
         api.calls.some((c) => c.path.includes("/api/v1/search/metadata")),
       ).toBe(true),
     );
-    expect(screen.queryByText("From TMDB")).toBeNull();
+    // The section shows "Searching TMDB…" until the 403 has been read.
+    await waitFor(() => expect(screen.queryByText("From TMDB")).toBeNull());
     expect(screen.queryByText("Not authorized")).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });

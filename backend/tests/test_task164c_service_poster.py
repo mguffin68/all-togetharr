@@ -1,4 +1,4 @@
-"""Task 164c: poster_url carried through queue_event and deliver (Gitea #56)."""
+"""Task 164c: poster_url carried through queue_event and deliver (#56)."""
 
 import json
 

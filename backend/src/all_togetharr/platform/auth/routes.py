@@ -18,7 +18,7 @@ from all_togetharr.media_server.service import (
 )
 from all_togetharr.media_server.silo import authenticate_silo
 from all_togetharr.notifications.schemas import NTFY_TOPIC_MESSAGE, is_valid_ntfy_topic
-from all_togetharr.platform.auth.deps import get_current_user
+from all_togetharr.platform.auth.deps import OTHER_USER_MESSAGE, get_current_user
 from all_togetharr.platform.auth.linking import (
     LinkChangeRefused,
     check_link_change_allowed,
@@ -123,6 +123,8 @@ def _user_response(db: Session, request: Request, user: User) -> UserResponse:
 
 class NtfyTopicRequest(BaseModel):
     ntfy_topic: str | None
+    # Who typed it. Another tab may have signed in someone else since then.
+    user_id: int | None = None
 
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -716,6 +718,12 @@ def patch_me_ntfy_topic(
     user: Annotated[User, Depends(get_current_user)],
 ):
     """Set or clear the signed-in user's own ntfy topic."""
+    if req.user_id is not None and req.user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=OTHER_USER_MESSAGE,
+        )
+
     topic = (req.ntfy_topic or "").strip()
     if not topic:
         user.ntfy_topic = None

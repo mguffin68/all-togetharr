@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchApi, ApiError } from "../api";
+import { fetchApi, ApiError, StaleSessionError } from "../api";
+import { currentSession } from "../session";
 import { countryName, flagEmoji } from "../countryName";
 import {
   COUNTRY_OPTIONS,
@@ -84,13 +85,16 @@ function useSettingEditor<T extends SettingValue>(
   }, [query.data]);
 
   const run = (method: "PUT" | "DELETE", body?: T) => {
+    const startedIn = currentSession();
     setError(null);
     pendingRef.current += 1;
     setPending(pendingRef.current);
     queue.current = queue.current.then(async () => {
       try {
+        if (startedIn !== currentSession()) return;
         if (method === "DELETE") {
           await fetchApi(`/api/v1/settings/${key}`, { method: "DELETE" });
+          if (startedIn !== currentSession()) return;
           savedRef.current = parse(null);
           qc.setQueryData<SettingResponse>(["settings", key], {
             key,
@@ -103,18 +107,21 @@ function useSettingEditor<T extends SettingValue>(
             method: "PUT",
             body: JSON.stringify({ value: body }),
           })) as SettingResponse;
+          if (startedIn !== currentSession()) return;
           savedRef.current = parse(response.value);
           qc.setQueryData<SettingResponse>(["settings", key], response);
         }
         qc.invalidateQueries({ queryKey: ["discover"] });
         qc.invalidateQueries({ queryKey: ["discover-title"] });
       } catch (err) {
+        if (err instanceof StaleSessionError || startedIn !== currentSession()) return;
         setError(err instanceof ApiError ? err.message : "Couldn't save this setting.");
       } finally {
         pendingRef.current -= 1;
         setPending(pendingRef.current);
         // Once everything settled, show exactly what the server holds.
         if (
+          startedIn === currentSession() &&
           pendingRef.current === 0 &&
           savedRef.current !== null &&
           valueRef.current !== null &&

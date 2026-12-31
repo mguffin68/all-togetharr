@@ -7,6 +7,7 @@ import {
 } from "../discover/useDiscover";
 import PhonePosterCard from "./PhonePosterCard";
 import { discoverItemToSeed, type PhoneSheetSeed } from "./phonePoster";
+import { tmdbFailureText } from "./PhoneTmdbNotice";
 
 interface PhoneDiscoverRowProps {
   row: DiscoverRowId;
@@ -25,6 +26,7 @@ export default function PhoneDiscoverRow({
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const items = mergeDiscoverPages(pages.data?.pages);
+  const failureReason = tmdbFailureText(pages.error);
   const headingId = `phone-discover-row-${row}`;
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
@@ -101,6 +103,7 @@ export default function PhoneDiscoverRow({
       ) : pages.isError && items.length === 0 ? (
         <div className="phone-discover-row-state" role="alert">
           <p className="phone-error">Couldn&apos;t load {title.toLowerCase()}.</p>
+          {failureReason && <p className="phone-hint">{failureReason}</p>}
           <button
             type="button"
             className="phone-btn phone-btn--ghost phone-btn--inline"

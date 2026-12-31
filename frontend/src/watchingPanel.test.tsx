@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -38,7 +40,7 @@ function makeSession(over: Partial<WatchingLiveItem> = {}): WatchingLiveItem {
 }
 
 function makeResume(over: Partial<ResumeItem> = {}): ResumeItem {
-  return {
+  const item: ResumeItem = {
     id: over.id ?? "r1",
     kind: over.kind ?? "movie",
     title: over.title ?? "Heat (1995)",
@@ -50,11 +52,15 @@ function makeResume(over: Partial<ResumeItem> = {}): ResumeItem {
         : over.jellyfin_url,
     poster_url: over.poster_url ?? null,
   };
+  if (over.next_up !== undefined) {
+    item.next_up = over.next_up;
+  }
+  return item;
 }
 
 function railAfter(panel: HTMLElement, headingName: string): HTMLElement {
   const heading = within(panel).getByRole("heading", { name: headingName });
-  return heading.nextElementSibling as HTMLElement;
+  return (heading.closest(".watching-sub-head") ?? heading).nextElementSibling as HTMLElement;
 }
 
 function stubWatching(body: unknown, status = 200) {
@@ -82,7 +88,7 @@ async function renderWatchingPanel(ui: ReactElement): Promise<HTMLElement> {
 // ── WatchingPanel ──────────────────────────────────────────────────
 
 describe("WatchingPanel", () => {
-  it("shows Now playing then Continue watching for a manager, with a System link", async () => {
+  it("shows Now playing then Continue watching for a manager, without a System link", async () => {
     stubWatching({
       configured: true,
       linked: true,
@@ -103,8 +109,7 @@ describe("WatchingPanel", () => {
     expect(within(panel).getByText("80 min left")).toBeTruthy();
     expect(within(panel).getByText("mike · Direct play")).toBeTruthy();
 
-    const system = within(panel).getByRole("link", { name: "System" });
-    expect(system.getAttribute("href")).toBe("/system");
+    expect(within(panel).queryByRole("link", { name: "System" })).toBeNull();
   });
 
   it("prompts to link the account for an unlinked requester, hiding resume and System", async () => {
@@ -373,30 +378,44 @@ describe("header link", () => {
     expect(within(managerHeading).queryByRole("link")).toBeNull();
   });
 
-  it("gives a linked manager the System heading link and a linked requester none", async () => {
-    stubWatching({ configured: true, linked: true, live: [], resume: [] });
-    const managerPanel = await renderWatchingPanel(<WatchingPanel role="manager" />);
-    await within(managerPanel).findByText("Nothing in progress.");
-    const managerHeading = within(managerPanel).getByRole("heading", { level: 2 });
-    const system = within(managerHeading).getByRole("link", { name: "System" });
-    expect(system.getAttribute("href")).toBe("/system");
+  it.each(["admin", "manager", "requester", "viewer"])(
+    "shows no heading link for a linked %s (including when reconnect is true)",
+    async (role) => {
+      stubWatching({ configured: true, linked: true, live: [], resume: [] });
+      const panel = await renderWatchingPanel(<WatchingPanel role={role} />);
+      await within(panel).findByText("Nothing in progress.");
+      const heading = within(panel).getByRole("heading", { level: 2 });
+      expect(within(heading).queryByRole("link")).toBeNull();
 
-    cleanup();
-    stubWatching({ configured: true, linked: true, live: [], resume: [] });
-    const requesterPanel = await renderWatchingPanel(<WatchingPanel role="requester" />);
-    await within(requesterPanel).findByText("Nothing in progress.");
-    const requesterHeading = within(requesterPanel).getByRole("heading", { level: 2 });
-    expect(within(requesterHeading).queryByRole("link")).toBeNull();
-  });
+      cleanup();
+      stubWatching({ configured: true, linked: true, reconnect: true, live: [], resume: [] });
+      const reconnectPanel = await renderWatchingPanel(<WatchingPanel role={role} />);
+      await within(reconnectPanel).findByText(/Reconnect your/);
+      const reconnectHeading = within(reconnectPanel).getByRole("heading", { level: 2 });
+      expect(within(reconnectHeading).queryByRole("link")).toBeNull();
+    },
+  );
 
-  it("keeps System in the heading for a manager when the request errors", async () => {
-    stubWatching({ detail: "Jellyfin: unreachable" }, 502);
-    const panel = await renderWatchingPanel(<WatchingPanel role="manager" />);
-    await screen.findByRole("alert");
-    const heading = within(panel).getByRole("heading", { level: 2 });
-    const system = within(heading).getByRole("link", { name: "System" });
-    expect(system.getAttribute("href")).toBe("/system");
-  });
+  it.each(["admin", "manager"])(
+    "shows no heading link for %s while loading or when the request errors",
+    async (role) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => new Promise<Response>(() => {})),
+      );
+      const loadingPanel = await renderWatchingPanel(<WatchingPanel role={role} />);
+      expect(within(loadingPanel).getByText("Loading…")).toBeTruthy();
+      const loadingHeading = within(loadingPanel).getByRole("heading", { level: 2 });
+      expect(within(loadingHeading).queryByRole("link")).toBeNull();
+
+      cleanup();
+      stubWatching({ detail: "Jellyfin: unreachable" }, 502);
+      const errorPanel = await renderWatchingPanel(<WatchingPanel role={role} />);
+      await screen.findByRole("alert");
+      const errorHeading = within(errorPanel).getByRole("heading", { level: 2 });
+      expect(within(errorHeading).queryByRole("link")).toBeNull();
+    },
+  );
 
   it("styles the inline Account and Settings links with the link class", async () => {
     stubWatching({ configured: false, linked: false, live: [], resume: [] });
@@ -624,3 +643,918 @@ describe("WatchingPanel — server name and Silo states", () => {
     expect(card.querySelector("figcaption")?.textContent).toBe("No Poster Film");
   });
 });
+
+// ── next episode cards ─────────────────────────────────────────────
+
+describe("next episode cards", () => {
+  it("remainingText returns Next episode when next_up is true, regardless of runtime", () => {
+    expect(
+      remainingText(
+        makeResume({
+          kind: "episode",
+          title: "Slow Horses · S03E03 · Negotiating with Tigers",
+          position_seconds: 0,
+          runtime_seconds: 2760,
+          next_up: true,
+        }),
+      ),
+    ).toBe("Next episode");
+    expect(
+      remainingText(
+        makeResume({
+          kind: "episode",
+          position_seconds: 0,
+          runtime_seconds: null,
+          next_up: true,
+        }),
+      ),
+    ).toBe("Next episode");
+    // position_seconds === 0 without next_up: true is still a started resume item.
+    expect(
+      remainingText(
+        makeResume({
+          position_seconds: 0,
+          runtime_seconds: 2760,
+          next_up: false,
+        }),
+      ),
+    ).toBe("46 min left");
+    expect(
+      remainingText(
+        makeResume({
+          position_seconds: 0,
+          runtime_seconds: null,
+        }),
+      ),
+    ).toBe("Stopped at 0:00");
+  });
+
+  it.each([
+    { kind: "silo", name: "Silo", url: "https://silo.example.test/item/episode-tmdb-95403-3-3" },
+    { kind: "jellyfin", name: "Jellyfin", url: "http://jf.test/web/#/details?id=ep3" },
+  ])(
+    "renders a mixed rail in $name with Next episode (no bar, Play link) and Resume (bar, min left)",
+    async ({ kind, name, url }) => {
+      const nextTitle = "Slow Horses · S03E03 · Negotiating with Tigers";
+      const nextPoster = "/api/v1/watching/posters/" + "1".repeat(32);
+      const resumePoster = "/api/v1/watching/posters/" + "2".repeat(32);
+      stubWatching({
+        configured: true,
+        linked: true,
+        server: { kind, name },
+        live: [],
+        resume: [
+          makeResume({
+            id: "ep3",
+            kind: "episode",
+            title: nextTitle,
+            position_seconds: 0,
+            runtime_seconds: 2760,
+            jellyfin_url: url,
+            poster_url: nextPoster,
+            next_up: true,
+          }),
+          makeResume({
+            id: "mov1",
+            kind: "movie",
+            title: "Heat (1995)",
+            position_seconds: 5400,
+            runtime_seconds: 10200,
+            jellyfin_url: "http://jf.test/web/#/details?id=mov1",
+            poster_url: resumePoster,
+            next_up: false,
+          }),
+        ],
+      });
+
+      const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+      await within(panel).findByRole("heading", { name: "Continue watching" });
+
+      const rail = railAfter(panel, "Continue watching");
+      const cards = within(rail).getAllByRole("figure");
+      expect(cards).toHaveLength(2);
+
+      const nextCard = cards[0];
+      expect(within(nextCard).queryByRole("progressbar")).toBeNull();
+      expect(nextCard.querySelector(".meter")).toBeNull();
+      const nextSpacer = nextCard.querySelector(".watching-bar-space");
+      expect(nextSpacer).toBeTruthy();
+      expect(nextSpacer!.getAttribute("aria-hidden")).toBe("true");
+      expect(nextSpacer!.getAttribute("role")).toBeNull();
+      expect(nextCard.querySelector("figcaption")?.textContent).toBe(nextTitle);
+      expect(nextCard.querySelector(".watching-meta")?.textContent).toBe("Next episode");
+      const playLink = within(nextCard).getByRole("link", {
+        name: `Play ${nextTitle} in ${name}`,
+      });
+      expect(playLink.getAttribute("href")).toBe(url);
+      expect(playLink.getAttribute("target")).toBe("_blank");
+      expect(playLink.getAttribute("rel")).toContain("noopener");
+      expect(playLink.querySelector("img.poster")?.getAttribute("src")).toBe(nextPoster);
+
+      const resumeCard = cards[1];
+      const bar = within(resumeCard).getByRole("progressbar");
+      expect(bar.getAttribute("aria-valuenow")).toBe("53");
+      expect(resumeCard.querySelector(".watching-bar-space")).toBeNull();
+      expect(resumeCard.querySelector("figcaption")?.textContent).toBe("Heat (1995)");
+      expect(resumeCard.querySelector(".watching-meta")?.textContent).toBe("80 min left");
+      within(resumeCard).getByRole("link", { name: `Resume Heat (1995) in ${name}` });
+    },
+  );
+
+  it("renders a next_up card with a null jellyfin_url without a link or progress bar", async () => {
+    const posterUrl = "/api/v1/watching/posters/" + "3".repeat(32);
+    const title = "Slow Horses · S03E03 · Negotiating with Tigers";
+    stubWatching({
+      configured: true,
+      linked: true,
+      server: { kind: "silo", name: "Silo" },
+      live: [],
+      resume: [
+        makeResume({
+          id: "ep3",
+          kind: "episode",
+          title,
+          position_seconds: 0,
+          runtime_seconds: 2760,
+          jellyfin_url: null,
+          poster_url: posterUrl,
+          next_up: true,
+        }),
+      ],
+    });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+
+    const rail = railAfter(panel, "Continue watching");
+    const card = within(rail).getByRole("figure");
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByRole("progressbar")).toBeNull();
+    expect(card.querySelector(".meter")).toBeNull();
+    expect(card.querySelector(".watching-bar-space")?.getAttribute("aria-hidden")).toBe("true");
+    expect(card.querySelector("img.poster")?.getAttribute("src")).toBe(posterUrl);
+    expect(card.querySelector("figcaption")?.textContent).toBe(title);
+    expect(card.querySelector(".watching-meta")?.textContent).toBe("Next episode");
+  });
+
+  it("renders a bar spacer instead of a progress bar on cards without a bar in both rows", async () => {
+    stubWatching({
+      configured: true,
+      linked: true,
+      server: { kind: "silo", name: "Silo" },
+      live: [
+        makeSession({
+          id: "live-no-len",
+          title: "Live Stream",
+          position_seconds: 120,
+          runtime_seconds: null,
+        }),
+        makeSession({
+          id: "live-with-len",
+          title: "Dune",
+          position_seconds: 1800,
+          runtime_seconds: 7200,
+        }),
+      ],
+      resume: [
+        makeResume({
+          id: "next-ep",
+          kind: "episode",
+          title: "Slow Horses · S03E03 · Negotiating with Tigers",
+          position_seconds: 0,
+          runtime_seconds: 2760,
+          next_up: true,
+        }),
+        makeResume({
+          id: "no-len",
+          kind: "movie",
+          title: "Unknown Length Film",
+          position_seconds: 1845,
+          runtime_seconds: null,
+          next_up: false,
+        }),
+        makeResume({
+          id: "half-watched",
+          kind: "movie",
+          title: "Heat (1995)",
+          position_seconds: 5400,
+          runtime_seconds: 10200,
+          next_up: false,
+        }),
+      ],
+    });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="manager" />);
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+
+    const liveCards = within(railAfter(panel, "Now playing")).getAllByRole("figure");
+    expect(liveCards).toHaveLength(2);
+    // Live card with no length: spacer, no progress bar.
+    expect(within(liveCards[0]).queryByRole("progressbar")).toBeNull();
+    expect(liveCards[0].querySelector(".meter")).toBeNull();
+    const liveSpacer = liveCards[0].querySelector(".watching-bar-space");
+    expect(liveSpacer).toBeTruthy();
+    expect(liveSpacer!.getAttribute("aria-hidden")).toBe("true");
+    // Live card with length: progress bar, no spacer.
+    expect(within(liveCards[1]).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
+    expect(liveCards[1].querySelector(".watching-bar-space")).toBeNull();
+
+    const resumeCards = within(railAfter(panel, "Continue watching")).getAllByRole("figure");
+    expect(resumeCards).toHaveLength(3);
+    // Next-episode card: spacer, no progress bar.
+    expect(within(resumeCards[0]).queryByRole("progressbar")).toBeNull();
+    expect(resumeCards[0].querySelector(".meter")).toBeNull();
+    const nextSpacer = resumeCards[0].querySelector(".watching-bar-space");
+    expect(nextSpacer).toBeTruthy();
+    expect(nextSpacer!.getAttribute("aria-hidden")).toBe("true");
+    // Half-watched card with no length: spacer, no progress bar.
+    expect(within(resumeCards[1]).queryByRole("progressbar")).toBeNull();
+    expect(resumeCards[1].querySelector(".meter")).toBeNull();
+    const noLenSpacer = resumeCards[1].querySelector(".watching-bar-space");
+    expect(noLenSpacer).toBeTruthy();
+    expect(noLenSpacer!.getAttribute("aria-hidden")).toBe("true");
+    // Half-watched card with length: progress bar, no spacer.
+    expect(within(resumeCards[2]).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("53");
+    expect(resumeCards[2].querySelector(".watching-bar-space")).toBeNull();
+  });
+
+  it("shows the title placeholder for next_up cards with poster_url null or a failed image", async () => {
+    const nullTitle = "Slow Horses · S03E03 · Negotiating with Tigers";
+    const brokenTitle = "Andor · S01E02 · That Would Be Me";
+    const brokenPoster = "/api/v1/watching/posters/" + "4".repeat(32);
+    stubWatching({
+      configured: true,
+      linked: true,
+      server: { kind: "silo", name: "Silo" },
+      live: [],
+      resume: [
+        makeResume({
+          id: "ep-null-poster",
+          kind: "episode",
+          title: nullTitle,
+          position_seconds: 0,
+          runtime_seconds: 2760,
+          jellyfin_url: "https://silo.example.test/item/episode-tmdb-95403-3-3",
+          poster_url: null,
+          next_up: true,
+        }),
+        makeResume({
+          id: "ep-broken-poster",
+          kind: "episode",
+          title: brokenTitle,
+          position_seconds: 0,
+          runtime_seconds: 2400,
+          jellyfin_url: "https://silo.example.test/item/episode-tmdb-83867-1-2",
+          poster_url: brokenPoster,
+          next_up: true,
+        }),
+      ],
+    });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+
+    const cards = within(railAfter(panel, "Continue watching")).getAllByRole("figure");
+    expect(cards).toHaveLength(2);
+
+    const nullCard = cards[0];
+    expect(nullCard.querySelector("img")).toBeNull();
+    expect(nullCard.querySelector(".poster-nope span")?.textContent).toBe(nullTitle);
+
+    const brokenCard = cards[1];
+    const img = brokenCard.querySelector("img.poster");
+    expect(img).toBeTruthy();
+    expect(img!.getAttribute("src")).toBe(brokenPoster);
+
+    fireEvent.error(img!);
+
+    expect(brokenCard.querySelector("img")).toBeNull();
+    expect(brokenCard.querySelector(".poster-nope span")?.textContent).toBe(brokenTitle);
+  });
+});
+
+// ── rail scrolling ─────────────────────────────────────────────────
+
+function stubWatchingRailMetrics(
+  measure: (rail: HTMLElement) => { clientWidth: number; scrollWidth: number },
+) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("watching-rail") ? measure(this).clientWidth : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("watching-rail") ? measure(this).scrollWidth : 0;
+  });
+}
+
+describe("WatchingPanel rail scrolling", () => {
+  it("hides arrows when cards fit while keeping the sub-head wrapper around the heading", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 930, scrollWidth: 776 }));
+    const live = Array.from({ length: 5 }, (_, i) =>
+      makeSession({ id: `s${i}`, title: `Show ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live, resume: [] });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="manager" />);
+    const heading = await within(panel).findByRole("heading", { name: "Now playing" });
+
+    expect(heading.closest(".watching-sub-head")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /Scroll Now playing/ })).toBeNull();
+  });
+
+  it("renders independent per-row arrows on initial mount and slides only the clicked row", async () => {
+    stubWatchingRailMetrics((rail) => {
+      const count = rail.querySelectorAll("figure").length;
+      return {
+        clientWidth: 610,
+        scrollWidth: count === 5 ? 776 : 1232,
+      };
+    });
+    const live = Array.from({ length: 5 }, (_, i) =>
+      makeSession({ id: `s${i}`, title: `Live ${i + 1}` }),
+    );
+    const resume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Film ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live, resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="manager" />);
+    const liveHead = (
+      await within(panel).findByRole("heading", { name: "Now playing" })
+    ).closest(".watching-sub-head") as HTMLElement;
+    const resumeHead = within(panel)
+      .getByRole("heading", { name: "Continue watching" })
+      .closest(".watching-sub-head") as HTMLElement;
+
+    const liveBack = within(liveHead).getByRole("button", {
+      name: "Scroll Now playing back",
+    }) as HTMLButtonElement;
+    const liveForward = within(liveHead).getByRole("button", {
+      name: "Scroll Now playing forward",
+    }) as HTMLButtonElement;
+    const resumeBack = within(resumeHead).getByRole("button", {
+      name: "Scroll Continue watching back",
+    }) as HTMLButtonElement;
+    const resumeForward = within(resumeHead).getByRole("button", {
+      name: "Scroll Continue watching forward",
+    }) as HTMLButtonElement;
+
+    expect(liveBack.disabled).toBe(true);
+    expect(liveForward.disabled).toBe(false);
+    expect(resumeBack.disabled).toBe(true);
+    expect(resumeForward.disabled).toBe(false);
+
+    const liveRail = railAfter(panel, "Now playing");
+    const resumeRail = railAfter(panel, "Continue watching");
+    const liveScrollBy = vi.fn();
+    const resumeScrollBy = vi.fn();
+    liveRail.scrollBy = liveScrollBy;
+    resumeRail.scrollBy = resumeScrollBy;
+
+    fireEvent.click(resumeForward);
+    expect(resumeScrollBy).toHaveBeenCalledTimes(1);
+    expect(resumeScrollBy).toHaveBeenCalledWith({ left: 470, behavior: "smooth" });
+    expect(liveScrollBy).not.toHaveBeenCalled();
+
+    fireEvent.click(liveForward);
+    expect(liveScrollBy).toHaveBeenCalledTimes(1);
+    expect(liveScrollBy).toHaveBeenCalledWith({ left: 470, behavior: "smooth" });
+  });
+
+  it("disables forward only within 2 px of the end and slides back from the middle", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 610, scrollWidth: 1232 }));
+    const resume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Film ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    const resumeHead = (
+      await within(panel).findByRole("heading", { name: "Continue watching" })
+    ).closest(".watching-sub-head") as HTMLElement;
+    const back = within(resumeHead).getByRole("button", {
+      name: "Scroll Continue watching back",
+    }) as HTMLButtonElement;
+    const forward = within(resumeHead).getByRole("button", {
+      name: "Scroll Continue watching forward",
+    }) as HTMLButtonElement;
+    const rail = railAfter(panel, "Continue watching");
+    const scrollBy = vi.fn();
+    rail.scrollBy = scrollBy;
+
+    // Middle position and 24 px from end (maxScroll = 622): both enabled on unsnapped Watching rails.
+    for (const scrollLeft of [300, 598, 619]) {
+      rail.scrollLeft = scrollLeft;
+      fireEvent.scroll(rail);
+      expect(back.disabled).toBe(false);
+      expect(forward.disabled).toBe(false);
+    }
+    fireEvent.click(back);
+    expect(scrollBy).toHaveBeenCalledWith({ left: -470, behavior: "smooth" });
+
+    // Within 2 px of end (620), zoom-rounded 620.5, and exact end 622.
+    for (const scrollLeft of [620, 620.5, 622]) {
+      rail.scrollLeft = scrollLeft;
+      fireEvent.scroll(rail);
+      expect(back.disabled).toBe(false);
+      expect(forward.disabled).toBe(true);
+    }
+  });
+
+  it("keeps small overflows (e.g. 22 px at 1280 px) scrollable in both directions", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 602, scrollWidth: 624 }));
+    const live = Array.from({ length: 4 }, (_, i) =>
+      makeSession({ id: `s${i}`, title: `Show ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live, resume: [] });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="manager" />);
+    const head = (
+      await within(panel).findByRole("heading", { name: "Now playing" })
+    ).closest(".watching-sub-head") as HTMLElement;
+    const back = within(head).getByRole("button", {
+      name: "Scroll Now playing back",
+    }) as HTMLButtonElement;
+    const forward = within(head).getByRole("button", {
+      name: "Scroll Now playing forward",
+    }) as HTMLButtonElement;
+    const rail = railAfter(panel, "Now playing");
+
+    expect(back.disabled).toBe(true);
+    expect(forward.disabled).toBe(false);
+
+    rail.scrollLeft = 22;
+    fireEvent.scroll(rail);
+    expect(back.disabled).toBe(false);
+    expect(forward.disabled).toBe(true);
+  });
+
+  it("updates arrow visibility and disabled states on window resize and ResizeObserver", async () => {
+    let clientWidth = 930;
+    const scrollWidth = 776;
+    let observerCb: ResizeObserverCallback | null = null;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCb = cb;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    stubWatchingRailMetrics(() => ({ clientWidth, scrollWidth }));
+
+    const resume = Array.from({ length: 5 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Film ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+    expect(within(panel).queryByRole("button", { name: /Scroll Continue watching/ })).toBeNull();
+
+    // Narrow panel via ResizeObserver -> arrows appear.
+    clientWidth = 610;
+    act(() => {
+      observerCb?.([], {} as ResizeObserver);
+    });
+    const back = within(panel).getByRole("button", {
+      name: "Scroll Continue watching back",
+    }) as HTMLButtonElement;
+    const forward = within(panel).getByRole("button", {
+      name: "Scroll Continue watching forward",
+    }) as HTMLButtonElement;
+    expect(back.disabled).toBe(true);
+    expect(forward.disabled).toBe(false);
+
+    // Widen window back -> arrows disappear.
+    clientWidth = 930;
+    fireEvent(window, new Event("resize"));
+    expect(within(panel).queryByRole("button", { name: /Scroll Continue watching/ })).toBeNull();
+  });
+
+  it("updates arrows when items are added or removed and preserves scrollLeft on reorder refresh", async () => {
+    stubWatchingRailMetrics((rail) => {
+      const count = rail.querySelectorAll("figure").length;
+      return { clientWidth: 610, scrollWidth: 28 + count * 152 };
+    });
+
+    const initialResume = Array.from({ length: 2 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Film ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume: initialResume });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <WatchingPanel role="requester" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const panelHeading = await screen.findByRole("heading", { name: /^Watching/ });
+    const panel = panelHeading.closest("section") as HTMLElement;
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+    expect(within(panel).queryByRole("button", { name: /Scroll Continue watching/ })).toBeNull();
+
+    // 10 s poll adds more cards -> overflows and arrows appear.
+    const eightResume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Film ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume: eightResume });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["watching"] });
+    });
+
+    const forward = await within(panel).findByRole("button", {
+      name: "Scroll Continue watching forward",
+    });
+    expect((forward as HTMLButtonElement).disabled).toBe(false);
+
+    // User scrolls partway, then a poll reorders cards: scrollLeft must not reset.
+    const rail = railAfter(panel, "Continue watching");
+    const scrollBy = vi.fn();
+    rail.scrollBy = scrollBy;
+    rail.scrollLeft = 300;
+    fireEvent.scroll(rail);
+
+    const reordered = [...eightResume].reverse();
+    stubWatching({ configured: true, linked: true, live: [], resume: reordered });
+    await client.refetchQueries({ queryKey: ["watching"] });
+    await waitFor(() => {
+      const firstCaption = within(rail).getAllByRole("figure")[0].querySelector("figcaption");
+      expect(firstCaption?.textContent).toBe("Film 8");
+    });
+
+    expect(rail.scrollLeft).toBe(300);
+    expect(scrollBy).not.toHaveBeenCalled();
+
+    // Poll shrinks back to 2 cards -> arrows disappear.
+    stubWatching({ configured: true, linked: true, live: [], resume: initialResume });
+    await client.refetchQueries({ queryKey: ["watching"] });
+    await waitFor(() => {
+      expect(within(rail).getAllByRole("figure")).toHaveLength(2);
+      expect(
+        within(panel).queryAllByRole("button", { name: /Scroll Continue watching/ }),
+      ).toHaveLength(0);
+    });
+  });
+
+  it("provides focusable arrow buttons for unlinked cards without adding tabIndex to figures", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 610, scrollWidth: 920 }));
+    const live = Array.from({ length: 5 }, (_, i) =>
+      makeSession({ id: `s${i}`, title: `Live ${i + 1}` }),
+    );
+    const resume = Array.from({ length: 6 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Unlinked ${i + 1}`, jellyfin_url: null }),
+    );
+    stubWatching({ configured: true, linked: true, live, resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="manager" />);
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+
+    for (const headingName of ["Now playing", "Continue watching"]) {
+      const rail = railAfter(panel, headingName);
+      const scrollBy = vi.fn();
+      rail.scrollBy = scrollBy;
+      const figures = within(rail).getAllByRole("figure");
+      for (const fig of figures) {
+        expect(fig.getAttribute("tabindex")).toBeNull();
+      }
+      const forward = within(panel).getByRole("button", {
+        name: `Scroll ${headingName} forward`,
+      }) as HTMLButtonElement;
+      expect(forward.disabled).toBe(false);
+      fireEvent.click(forward);
+      expect(scrollBy).toHaveBeenCalledWith({ left: 470, behavior: "smooth" });
+    }
+  });
+
+  it("reserves a fixed 32 px border-box height on .watching-sub-head so headings never jump", () => {
+    const css = readFileSync(join(dirname(__filename), "index.css"), "utf8");
+    const block = (selector: string) => {
+      const start = css.indexOf(`${selector} {`);
+      expect(start).toBeGreaterThan(-1);
+      return css.slice(start, css.indexOf("}", start));
+    };
+    const subHead = block(".watching-sub-head");
+    expect(subHead).toMatch(/height:\s*32px/);
+    expect(subHead).toMatch(/padding:\s*0 14px/);
+    expect(block(".watching-sub")).toMatch(/padding:\s*0/);
+    expect(block(".watching-rail")).toMatch(/padding-top:\s*6px/);
+  });
+
+  it("disables scroll-snap-type on .posters.watching-rail after .posters.discover-rail while Discover keeps snapping", async () => {
+    const css = readFileSync(join(dirname(__filename), "index.css"), "utf8");
+    const discoverStart = css.indexOf(".posters.discover-rail {");
+    const watchingStart = css.indexOf(".posters.watching-rail {");
+    expect(discoverStart).toBeGreaterThan(-1);
+    expect(watchingStart).toBeGreaterThan(discoverStart);
+
+    const discoverBlock = css.slice(discoverStart, css.indexOf("}", discoverStart));
+    const watchingBlock = css.slice(watchingStart, css.indexOf("}", watchingStart));
+    expect(discoverBlock).toMatch(/scroll-snap-type:\s*x proximity/);
+    expect(watchingBlock).toMatch(/scroll-snap-type:\s*none/);
+
+    const resume = Array.from({ length: 4 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Film ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+    const rail = railAfter(panel, "Continue watching");
+    expect(rail.classList.contains("posters")).toBe(true);
+    expect(rail.classList.contains("watching-rail")).toBe(true);
+  });
+
+  it("uses whole-card steps on Watching rails when layout sizes are present", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 610, scrollWidth: 1232 }));
+    const resume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({ id: `r${i}`, title: `Film ${i + 1}` }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    const head = (
+      await within(panel).findByRole("heading", { name: "Continue watching" })
+    ).closest(".watching-sub-head") as HTMLElement;
+    const forward = within(head).getByRole("button", {
+      name: "Scroll Continue watching forward",
+    });
+    const rail = railAfter(panel, "Continue watching");
+    mockWatchingCardRects(rail, { clientWidth: 610 });
+
+    const scrollBy = vi.fn();
+    rail.scrollBy = scrollBy;
+
+    // Normal step is 610 - 140 = 470 -> Math.floor(470 / 152) * 152 = 456.
+    fireEvent.click(forward);
+    expect(scrollBy).toHaveBeenCalledWith({ left: 456, behavior: "smooth" });
+  });
+
+  it("scrolls a partially clipped card into view plus 14 px on keyboard focus (:focus-visible), clamped to ends", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 610, scrollWidth: 1232 }));
+    const resume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({
+        id: `r${i}`,
+        title: `Film ${i + 1}`,
+        jellyfin_url: `https://silo.example.test/item/r${i}`,
+      }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    const head = (
+      await within(panel).findByRole("heading", { name: "Continue watching" })
+    ).closest(".watching-sub-head") as HTMLElement;
+    const back = within(head).getByRole("button", {
+      name: "Scroll Continue watching back",
+    }) as HTMLButtonElement;
+    const forward = within(head).getByRole("button", {
+      name: "Scroll Continue watching forward",
+    }) as HTMLButtonElement;
+    const rail = railAfter(panel, "Continue watching");
+    mockWatchingCardRects(rail, { clientWidth: 610 });
+
+    const links = Array.from(rail.querySelectorAll("a"));
+    expect(links).toHaveLength(8);
+    for (const link of links) {
+      vi.spyOn(link, "matches").mockImplementation((sel) => sel === ":focus-visible");
+    }
+
+    // Fully visible card at scrollLeft = 0 does not move the row.
+    rail.scrollLeft = 0;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[1]);
+    expect(rail.scrollLeft).toBe(0);
+
+    // Card 6 clipped on the right at scrollLeft = 387 (relLeft 539, relRight 679 vs 610):
+    // scrolls by (679 - 610) + 14 = 83 -> 470.
+    rail.scrollLeft = 387;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[6]);
+    expect(rail.scrollLeft).toBe(470);
+    expect(back.disabled).toBe(false);
+    expect(forward.disabled).toBe(false);
+
+    // Card 7 near the right end at scrollLeft = 470 (relRight 748 vs 610):
+    // 470 + 138 + 14 = 622, clamped to maxScroll = 622 and disables forward.
+    fireEvent.focus(links[7]);
+    expect(rail.scrollLeft).toBe(622);
+    expect(forward.disabled).toBe(true);
+
+    // Card 1 clipped on the left at scrollLeft = 235 (relLeft -69 vs 0):
+    // scrolls by -(69 + 14) = -83 -> 152.
+    rail.scrollLeft = 235;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[1]);
+    expect(rail.scrollLeft).toBe(152);
+    expect(back.disabled).toBe(false);
+
+    // Card 0 clipped on the left near start at scrollLeft = 50 (relLeft -36 vs 0):
+    // 50 - 36 - 14 = 0, clamped to 0 and disables back.
+    rail.scrollLeft = 50;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[0]);
+    expect(rail.scrollLeft).toBe(0);
+    expect(back.disabled).toBe(true);
+  });
+
+  it("scrolls a card flush with either edge on keyboard focus, but not one with 14 px free", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 610, scrollWidth: 1232 }));
+    const resume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({
+        id: `r${i}`,
+        title: `Film ${i + 1}`,
+        jellyfin_url: `https://silo.example.test/item/r${i}`,
+      }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    const head = (
+      await within(panel).findByRole("heading", { name: "Continue watching" })
+    ).closest(".watching-sub-head") as HTMLElement;
+    const back = within(head).getByRole("button", {
+      name: "Scroll Continue watching back",
+    }) as HTMLButtonElement;
+    const forward = within(head).getByRole("button", {
+      name: "Scroll Continue watching forward",
+    }) as HTMLButtonElement;
+    const rail = railAfter(panel, "Continue watching");
+    mockWatchingCardRects(rail, { clientWidth: 610 });
+
+    const links = Array.from(rail.querySelectorAll("a"));
+    for (const link of links) {
+      vi.spyOn(link, "matches").mockImplementation((sel) => sel === ":focus-visible");
+    }
+
+    // Card 0 at scrollLeft = 0 has 14 px free on the left edge -> does not scroll.
+    rail.scrollLeft = 0;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[0]);
+    expect(rail.scrollLeft).toBe(0);
+
+    // Card 3 at scrollLeft = 0 is flush with the right edge (relRight 610 === clientWidth 610):
+    // scrolls by 14 px so the focus outline is not clipped, and re-focusing with 14 px free is a no-op.
+    fireEvent.focus(links[3]);
+    expect(rail.scrollLeft).toBe(14);
+    expect(back.disabled).toBe(false);
+    expect(forward.disabled).toBe(false);
+    fireEvent.focus(links[3]);
+    expect(rail.scrollLeft).toBe(14);
+
+    // Card 7 at scrollLeft = 622 (maxScroll) has 14 px free on the right edge -> does not scroll.
+    rail.scrollLeft = 622;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[7]);
+    expect(rail.scrollLeft).toBe(622);
+
+    // Card 4 at scrollLeft = 622 is flush with the left edge (relLeft 0 === 0):
+    // scrolls left by 14 px to 608, and re-focusing with 14 px free is a no-op.
+    fireEvent.focus(links[4]);
+    expect(rail.scrollLeft).toBe(608);
+    expect(back.disabled).toBe(false);
+    expect(forward.disabled).toBe(false);
+    fireEvent.focus(links[4]);
+    expect(rail.scrollLeft).toBe(608);
+
+    // 4 px clearance threshold on both edges: 3 px free still scrolls to 14 px pad, 4 px free does not.
+    rail.scrollLeft = 3;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[3]);
+    expect(rail.scrollLeft).toBe(14);
+
+    rail.scrollLeft = 4;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[3]);
+    expect(rail.scrollLeft).toBe(4);
+
+    rail.scrollLeft = 619;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[4]);
+    expect(rail.scrollLeft).toBe(608);
+
+    rail.scrollLeft = 618;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[4]);
+    expect(rail.scrollLeft).toBe(618);
+  });
+
+  it("does not scroll on mouse focus (:focus-visible false) and tolerates unsupported :focus-visible", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 610, scrollWidth: 1232 }));
+    const resume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({
+        id: `r${i}`,
+        title: `Film ${i + 1}`,
+        jellyfin_url: `https://silo.example.test/item/r${i}`,
+      }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+
+    const panel = await renderWatchingPanel(<WatchingPanel role="requester" />);
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+    const rail = railAfter(panel, "Continue watching");
+    mockWatchingCardRects(rail, { clientWidth: 610 });
+
+    const links = Array.from(rail.querySelectorAll("a"));
+    // Mouse press on half-visible card 6 at scrollLeft = 387: :focus-visible is false.
+    vi.spyOn(links[6], "matches").mockReturnValue(false);
+    rail.scrollLeft = 387;
+    fireEvent.scroll(rail);
+    fireEvent.focus(links[6]);
+    expect(rail.scrollLeft).toBe(387);
+
+    // Environment where :focus-visible throws SyntaxError / DOMException.
+    vi.spyOn(links[7], "matches").mockImplementation(() => {
+      throw new DOMException("Unsupported selector", "SyntaxError");
+    });
+    expect(() => fireEvent.focus(links[7])).not.toThrow();
+    expect(rail.scrollLeft).toBe(387);
+  });
+
+  it("does not move the row when a refresh reorders cards while one has focus", async () => {
+    stubWatchingRailMetrics(() => ({ clientWidth: 610, scrollWidth: 1232 }));
+    const resume = Array.from({ length: 8 }, (_, i) =>
+      makeResume({
+        id: `r${i}`,
+        title: `Film ${i + 1}`,
+        jellyfin_url: `https://silo.example.test/item/r${i}`,
+      }),
+    );
+    stubWatching({ configured: true, linked: true, live: [], resume });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <WatchingPanel role="requester" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const panelHeading = await screen.findByRole("heading", { name: /^Watching/ });
+    const panel = panelHeading.closest("section") as HTMLElement;
+    await within(panel).findByRole("heading", { name: "Continue watching" });
+
+    const rail = railAfter(panel, "Continue watching");
+    mockWatchingCardRects(rail, { clientWidth: 610 });
+    rail.scrollLeft = 152;
+    fireEvent.scroll(rail);
+
+    // Focus card 2 (currently fully visible at [166, 306]) by keyboard.
+    const focusedLink = rail.querySelectorAll("a")[2] as HTMLAnchorElement;
+    vi.spyOn(focusedLink, "matches").mockImplementation((sel) => sel === ":focus-visible");
+    focusedLink.focus();
+    fireEvent.focus(focusedLink);
+    expect(document.activeElement).toBe(focusedLink);
+    expect(rail.scrollLeft).toBe(152);
+
+    // Refresh reorders cards so the focused item moves far to the end.
+    const reordered = [resume[5], resume[6], resume[7], resume[0], resume[1], resume[3], resume[4], resume[2]];
+    stubWatching({ configured: true, linked: true, live: [], resume: reordered });
+    await client.refetchQueries({ queryKey: ["watching"] });
+    await waitFor(() => {
+      const firstCaption = within(rail).getAllByRole("figure")[0].querySelector("figcaption");
+      expect(firstCaption?.textContent).toBe("Film 6");
+    });
+
+    expect(rail.scrollLeft).toBe(152);
+  });
+});
+
+function mockWatchingCardRects(
+  rail: HTMLElement,
+  { clientWidth, cardWidth = 140, gap = 12, padding = 14, railLeft = 261 }: {
+    clientWidth: number;
+    cardWidth?: number;
+    gap?: number;
+    padding?: number;
+    railLeft?: number;
+  },
+) {
+  rail.style.paddingLeft = `${padding}px`;
+  rail.getBoundingClientRect = () =>
+    ({
+      left: railLeft,
+      right: railLeft + clientWidth,
+      width: clientWidth,
+      top: 0,
+      bottom: 200,
+      height: 200,
+    }) as DOMRect;
+  Array.from(rail.children).forEach((card, i) => {
+    const contentLeft = padding + i * (cardWidth + gap);
+    (card as HTMLElement).getBoundingClientRect = () =>
+      ({
+        left: railLeft + contentLeft - rail.scrollLeft,
+        right: railLeft + contentLeft - rail.scrollLeft + cardWidth,
+        width: cardWidth,
+        top: 0,
+        bottom: 200,
+        height: 200,
+      }) as DOMRect;
+  });
+}

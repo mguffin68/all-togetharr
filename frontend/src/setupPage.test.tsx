@@ -815,6 +815,108 @@ describe("SetupPage leaving", () => {
     await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
+
+  it("leaves for Home when Finish later succeeds after Sign out", async () => {
+    const { api, onLogout } = renderSetup("/setup/tmdb", {
+      "PUT /api/v1/setup": () => json({ state: "checklist" }),
+    });
+    await screen.findByRole("heading", { level: 2, name: "Step 2 of 6: TMDB key" });
+    const header = screen.getByRole("banner");
+    await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Finish later" }));
+
+    expect(await screen.findByText("Home page")).toBeTruthy();
+    expect(locationText()).toBe("/");
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(1);
+  });
+
+  it("leaves for Home when Finish later succeeds after Sign out and Skip for now", async () => {
+    const { api, onLogout } = renderSetup("/setup/tmdb", {
+      "PUT /api/v1/setup": () => json({ state: "checklist" }),
+    });
+    await screen.findByRole("heading", { level: 2, name: "Step 2 of 6: TMDB key" });
+    const header = screen.getByRole("banner");
+    await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Step 3 of 6: Download client" }),
+    ).toBeTruthy();
+    expect(locationText()).toBe("/setup/download-client");
+
+    await userEvent.click(screen.getByRole("button", { name: "Finish later" }));
+
+    expect(await screen.findByText("Home page")).toBeTruthy();
+    expect(locationText()).toBe("/");
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(1);
+  });
+
+  it("sends one save for a double click on Finish later after Sign out", async () => {
+    const gate = deferred<Response>();
+    const { api, onLogout } = renderSetup("/setup/tmdb", {
+      "PUT /api/v1/setup": () => gate.promise,
+    });
+    await screen.findByRole("heading", { level: 2, name: "Step 2 of 6: TMDB key" });
+    const header = screen.getByRole("banner");
+    await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+
+    const button = screen.getByRole("button", { name: "Finish later" });
+    await userEvent.dblClick(button);
+    await userEvent.click(button);
+
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(1);
+    expect(locationText()).toBe("/setup/tmdb");
+
+    await act(async () => {
+      gate.resolve(json({ state: "checklist" }));
+    });
+
+    expect(await screen.findByText("Home page")).toBeTruthy();
+    expect(locationText()).toBe("/");
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(1);
+  });
+
+  it("stays with Couldn't save. Try again. after Sign out when Finish later fails, then leaves on a retry", async () => {
+    let fail = true;
+    const { api, onLogout } = renderSetup("/setup/tmdb", {
+      "PUT /api/v1/setup": () =>
+        fail ? json({ detail: "boom" }, 500) : json({ state: "checklist" }),
+    });
+    await screen.findByRole("heading", { level: 2, name: "Step 2 of 6: TMDB key" });
+    const header = screen.getByRole("banner");
+    await userEvent.click(within(header).getByRole("button", { name: "Sign out" }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Finish later" }));
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Couldn't save. Try again.",
+    );
+    expect(locationText()).toBe("/setup/tmdb");
+    expect(screen.queryByText("Home page")).toBeNull();
+
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Finish later" }));
+
+    expect(await screen.findByText("Home page")).toBeTruthy();
+    expect(locationText()).toBe("/");
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(2);
+  });
 });
 
 describe("SetupPage step load errors", () => {

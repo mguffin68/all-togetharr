@@ -365,6 +365,98 @@ describe("SetupReady leaving", () => {
     });
     await screen.findByText("Home page");
   });
+
+  it.each(actions)(
+    "$name leaves for $path after Sign out when all four required steps are done",
+    async ({ name, role, path, page }) => {
+      const { api } = renderReady({
+        "PUT /api/v1/setup": () => json({ state: "done" }),
+      });
+      await screen.findByRole("heading", { level: 2, name: "All set" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await userEvent.click(screen.getByRole(role, { name }));
+
+      expect(await screen.findByText(page)).toBeTruthy();
+      expect(locationText()).toBe(path);
+      expect(
+        api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("leaves for Import movies after Sign out when a required step is unfinished", async () => {
+    const { api } = renderReady({
+      "GET /api/v1/root-folders": () => json(ROOT_EMPTY),
+      "PUT /api/v1/setup": () => json({ state: "checklist" }),
+    });
+    await screen.findByRole("heading", { level: 2, name: "Almost there" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await userEvent.click(screen.getByRole("link", { name: "Import movies" }));
+
+    expect(await screen.findByText("Import movies page")).toBeTruthy();
+    expect(locationText()).toBe("/movies/import");
+    expect(
+      api.calls.find((c) => c.method === "PUT" && c.path === "/api/v1/setup")?.body,
+    ).toEqual({ state: "checklist" });
+  });
+
+  it("sends one save for a double click on Go to Home after Sign out", async () => {
+    const gate = deferred<Response>();
+    const { api } = renderReady({
+      "PUT /api/v1/setup": () => gate.promise,
+    });
+    await screen.findByRole("heading", { level: 2, name: "All set" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const button = screen.getByRole("button", { name: "Go to Home" });
+    await userEvent.dblClick(button);
+    await userEvent.click(button);
+
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(1);
+    expect(locationText()).toBe("/setup/ready");
+
+    await act(async () => {
+      gate.resolve(json({ state: "done" }));
+    });
+
+    expect(await screen.findByText("Home page")).toBeTruthy();
+    expect(locationText()).toBe("/");
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(1);
+  });
+
+  it("works on the next click after a failed save on the last screen following Sign out", async () => {
+    let fail = true;
+    const { api } = renderReady({
+      "PUT /api/v1/setup": () =>
+        fail ? json({ detail: "boom" }, 500) : json({ state: "done" }),
+    });
+    await screen.findByRole("heading", { level: 2, name: "All set" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await userEvent.click(screen.getByRole("button", { name: "Go to Home" }));
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Couldn't save. Try again.",
+    );
+    expect(locationText()).toBe("/setup/ready");
+    expect(screen.queryByText("Home page")).toBeNull();
+
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Go to Home" }));
+
+    expect(await screen.findByText("Home page")).toBeTruthy();
+    expect(locationText()).toBe("/");
+    expect(
+      api.calls.filter((c) => c.method === "PUT" && c.path === "/api/v1/setup"),
+    ).toHaveLength(2);
+  });
 });
 
 describe("SetupReady step load errors", () => {

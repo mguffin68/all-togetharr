@@ -63,6 +63,8 @@ def test_episode_and_movie_normalised():
             "position_seconds": 990,
             "runtime_seconds": 3300,
             "poster_item_id": None,
+            "series_id": None,
+            "last_played": None,
         },
         {
             "id": "m1",
@@ -71,6 +73,8 @@ def test_episode_and_movie_normalised():
             "position_seconds": 5400,
             "runtime_seconds": 10200,
             "poster_item_id": None,
+            "series_id": None,
+            "last_played": None,
         },
     ]
     assert len(requests) == 1
@@ -135,6 +139,8 @@ def test_non_dict_and_id_less_items_skipped_and_ticks_defaults():
             "position_seconds": 0,
             "runtime_seconds": None,
             "poster_item_id": None,
+            "series_id": None,
+            "last_played": None,
         },
         {
             "id": "x2",
@@ -143,6 +149,8 @@ def test_non_dict_and_id_less_items_skipped_and_ticks_defaults():
             "position_seconds": 0,
             "runtime_seconds": 500,
             "poster_item_id": None,
+            "series_id": None,
+            "last_played": None,
         },
         {
             "id": "x3",
@@ -151,6 +159,8 @@ def test_non_dict_and_id_less_items_skipped_and_ticks_defaults():
             "position_seconds": 100,
             "runtime_seconds": None,
             "poster_item_id": None,
+            "series_id": None,
+            "last_played": None,
         },
     ]
 
